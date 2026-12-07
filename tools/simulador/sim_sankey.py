@@ -22,7 +22,12 @@ GUID = json.load(io.open(os.path.join(DROP, "pbiviz.json"), encoding="utf-8"))["
 _h = io.open(os.path.join(HERE, "harness.py"), encoding="utf-8").read()
 STUB = re.search(r'STUB = r"""(.*?)"""', _h, re.S).group(1).replace(
     "createSelectionManager(){ return { select(){ return Promise.resolve([]); }",
-    "createSelectionManager(){ return { select(ids,m){ (window.__sel = window.__sel || []).push(ids.length); return Promise.resolve([]); }")
+    "createSelectionManager(){ return { select(ids,m){ (window.__sel = window.__sel || []).push(ids.length); return Promise.resolve([]); }").replace(
+    # Como Desktop con varias columnas en categories: identity[i] es la de la FILA i entera, no la del valor de la columna
+    # (Donut 25-11, Sankey 07-12). Con la clave columna=valor el simulador no veía que Girona filtraba una sola fila.
+    "withCategory(c,i){ k.push(c.source.queryName+'='+c.values[i]); return this; }",
+    "withCategory(c,i){ if (!k.includes('row'+i)) k.push('row'+i); return this; }")
+assert "k.push('row'+i)" in STUB
 
 XL = os.path.join(ROOT, "Sankey_Dataset.xlsx")
 
@@ -163,6 +168,22 @@ async def run(b):
     _, (r, traces) = await scene(b, "etapas_hover", d_stages(), 1200, 700, lic, extra=interaccion)
     check("hover y clic sin eventos de render (SF), rastreo parcial dibujado, select con ids", r["ev"] == "SF" and traces > 0 and r["sel"] and r["sel"][0] >= 1 and r["tips"] > 0,
           f"{r} trazas={traces}")
+
+    # Selección: el nodo Girona y la cinta Horeca → Barcelona pasan la identidad de TODAS sus filas.
+    async def seleccion(pg):
+        out = {}
+        for nombre, sel in (("Girona", "g.tcsk-node[aria-label^='Girona']"),):
+            await pg.evaluate("() => { window.__sel = []; }")
+            await pg.click(sel)
+            await pg.wait_for_timeout(100)
+            out[nombre] = await pg.evaluate("() => window.__sel.slice()")
+            await pg.mouse.click(3, 300)
+            await pg.wait_for_timeout(100)
+        return out
+    g = ETAPAS.groupby(["Canal", "Región", "Familia"], sort=False, dropna=False).size().reset_index()
+    esperado = int((g["Región"] == "Girona").sum())
+    _, rs = await scene(b, "etapas_seleccion", d_stages(), 1200, 700, lic, extra=seleccion)
+    check(f"selección: el nodo Girona pasa sus {esperado} filas", rs["Girona"][:1] == [esperado], str(rs))
 
     # Resaltado de Power BI (supportsHighlight): la mitad de Horeca resaltada.
     await scene(b, "etapas_resaltado", d_stages(hl=lambda rr: 0.5 if rr["Canal"] == "Horeca" else 0), 1200, 700, lic)

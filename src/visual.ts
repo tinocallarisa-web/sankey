@@ -623,23 +623,31 @@ export class Visual implements IVisual {
             if (this.mode === "stages") return nd.rows.length ? [[stageCols[nd.stage], nd.rows[0]]] : [];
             return nd.rows.length && (nd.kind === "income" || nd.kind === "cost") ? [[conceptCol, nd.rows[0]]] : [];
         };
+        // Con varias columnas en categories, identity[i] es la de la FILA i entera, no la del valor de esa columna (Donut,
+        // 25-11-2026; Sankey hito 0 en Desktop: Girona filtraba una sola fila). Cada marca pasa la identidad de TODAS sus
+        // filas (withCategory en cada columna de la fila). Por encima de MAX_IDS selectKeys selecciona solo dentro del visual.
+        const rowIdCache = new Map<number, ISelectionId>();
+        const rowId = (r: number) => {
+            let id = rowIdCache.get(r);
+            if (!id) { id = idOf(allCats, r); rowIdCache.set(r, id); }
+            return id;
+        };
+        const idsOfRows = (rows: number[]) => Array.from(new Set(rows)).map(rowId);
         const nodeSelector = new Map<string, any>();
         for (const nd of model.nodes) {
-            const ids = nodeCols(nd).map(([c, r]) => idOf([c], r));
-            if (ids.length) nodeSelector.set(nd.key, (ids[0] as any).getSelector?.());
-            this.addItem("n:" + nd.key, ids, { node: nd });
+            const sel = nodeCols(nd).map(([c, r]) => idOf([c], r));
+            if (sel.length) nodeSelector.set(nd.key, (sel[0] as any).getSelector?.());
+            const synthetic = this.mode === "balance" && nd.kind !== "income" && nd.kind !== "cost";
+            const rows = this.mode === "pairs" ? nd.srcRows.concat(nd.tgtRows) : nd.rows;
+            this.addItem("n:" + nd.key, synthetic ? [] : idsOfRows(rows), { node: nd });
             this.nodeFmt.set(nd.key, this.fmtOfRows(valCol, nd.rows));
         }
         for (const l of model.links) {
             let ids: ISelectionId[] = [];
-            if (this.mode === "pairs" && l.rows.length) ids = [idOf([srcCol, tgtCol], l.rows[0])];
-            else if (this.mode === "stages" && l.rows.length) {
-                // Un id por par de valores (la cinta junta muchas filas con el mismo par): withCategory de sus dos etapas.
-                ids = [idOf([stageCols[l.sStage], stageCols[l.tStage]], l.rows[0])];
-            } else if (this.mode === "balance") {
+            if (this.mode === "balance") {
                 const nd = model.byKey.get(l.s).kind === "income" ? model.byKey.get(l.s) : model.byKey.get(l.t);
                 if (nd.kind === "income" || nd.kind === "cost") ids = this.items.get("n:" + nd.key)?.ids.slice() ?? [];
-            }
+            } else ids = idsOfRows(l.rows);
             this.addItem("l:" + l.key, ids, { link: l });
         }
 
