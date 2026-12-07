@@ -262,6 +262,8 @@ export class Visual implements IVisual {
     private restoredIds: ISelectionId[] = [];
     /** Selección por encima de MAX_IDS: solo dentro del visual, con aviso. */
     private localKeys: Set<string> | null = null;
+    private clickKeys: Set<string> | null = null;
+    private clickIds = new Set<string>();
     private localRows = 0;
     private keySeq = 0;
     private keyboardNav = false;
@@ -1252,19 +1254,31 @@ export class Visual implements IVisual {
     }
 
     /** Items seleccionados: la selección local (por encima del tope), la de Power BI o la de un marcador. */
+    /**
+     * Items seleccionados. Un item cuenta si TODAS sus identidades están en la selección: con identidades de fila, un nodo
+     * comparte filas con sus cintas y con nodos de otras etapas, y «alguna en común» marcaba media gráfica y rompía el
+     * segundo clic (no deseleccionaba). Vale igual para marcadores y selección desde fuera.
+     */
     private selectedItems(): Set<string> {
         if (this.localKeys) return new Set(this.localKeys);
         const own = this.selectionManager.getSelectionIds() as ISelectionId[];
         const sel = own.length ? own : this.restoredIds;
         const out = new Set<string>();
-        for (const id of sel) {
-            const ks = this.idToItems.get(this.keyOf(id));
-            if (ks) { ks.forEach(k => out.add(k)); continue; }
-            // Un marcador puede devolver la identidad con otra forma que la del clic: equals/includes en ambos sentidos.
-            const igual = (x: any) => !!(x?.equals?.(id) || (id as any)?.equals?.(x));
-            this.items.forEach(it => { if (it.ids.some(igual)) out.add(it.key); });
-        }
+        if (!sel.length) return out;
+        const keys = new Set(sel.map(id => this.keyOf(id)));
+        const igual = (x: any) => sel.some(id => !!(x?.equals?.(id) || (id as any)?.equals?.(x)));
+        this.items.forEach(it => {
+            if (it.ids.length && it.ids.every(id => keys.has(this.keyOf(id)) || igual(id))) out.add(it.key);
+        });
         return out;
+    }
+
+    /** Lo que el usuario pulsó, mientras la selección viva siga siendo la que pasó el visual (para alternar con un clic). */
+    private clicked(): Set<string> {
+        const own = this.selectionManager.getSelectionIds() as ISelectionId[];
+        if (this.localKeys) return new Set(this.localKeys);
+        if (this.clickKeys && own.length && own.length === this.clickIds.size && own.every(id => this.clickIds.has(this.keyOf(id)))) return new Set(this.clickKeys);
+        return this.selectedItems();
     }
 
     /** Menú contextual: un item con varias identidades no se reduce a la primera; se abre sin dato. */
@@ -1275,7 +1289,7 @@ export class Visual implements IVisual {
     /** Selección con TODAS las identidades de cada item. La lista se calcula aquí y se pasa entera (no alterna). */
     private selectKeys(keys: string[], add: boolean): void {
         if (!this.canInteract || !keys.length) return;
-        const actual = this.selectedItems();
+        const actual = this.clicked();
         this.restoredIds = [];
         let next: Set<string>;
         if (add) {
@@ -1299,6 +1313,8 @@ export class Visual implements IVisual {
         }
         const hadLocal = !!this.localKeys;
         this.localKeys = null;
+        this.clickKeys = next.size ? next : null;
+        this.clickIds = new Set(ids.map(id => this.keyOf(id)));
         if (!ids.length) this.selectionManager.clear().then(() => this.paint());
         else this.selectionManager.select(ids, false).then(() => this.paint());
         if (hadLocal) this.setNote(this.statusItems().concat(this.drawNotes));
