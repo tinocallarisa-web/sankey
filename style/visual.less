@@ -1,0 +1,105 @@
+@import (less) "comun/watermark.less";
+.tcsk {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    font-family: "Segoe UI", wf_segoe-ui_normal, helvetica, arial, sans-serif;
+    svg { display: block; flex: 0 0 auto; overflow: visible; }
+    text { user-select: none; }
+}
+.tcsk-node, .tcsk-flow, .tcsk-head { cursor: pointer; outline: none; }
+// Foco del teclado (Accesibilidad): color y grosor desde el panel de formato, en variables que pone el visual
+.tcsk-node:focus-visible .tcsk-hit { stroke: var(--tcsk-focus, #1F4E80); stroke-width: var(--tcsk-focus-w, 2px); stroke-dasharray: 3 2; stroke-opacity: 1; }
+.tcsk-note {
+    display: none;
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 2px;
+    font-size: 10px;
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+// Pantalla de inicio: tres tamaños según el recuadro
+.tcsk-landing {
+    display: none;
+    position: absolute;
+    inset: 0;
+    color: #605E5C;
+    .tcsk-l-box { display: flex; flex-direction: column; justify-content: center; gap: 18px; width: 100%; height: 100%; box-sizing: border-box; padding: 24px 32px; overflow: hidden; }
+    .tcsk-l-head { display: flex; gap: 12px; align-items: center; }
+    .tcsk-l-icon { width: 44px; height: 44px; border-radius: 9px; flex-shrink: 0; }
+    .tcsk-l-title { font-size: 20px; font-weight: 600; color: #252423; }
+    .tcsk-l-tag { font-size: 14px; margin-top: 2px; }
+    .tcsk-l-cols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 28px; }
+    .tcsk-l-lbl { font-size: 10.5px; font-weight: 600; letter-spacing: 1.3px; text-transform: uppercase; color: #8A8886; margin-bottom: 7px; }
+    .tcsk-l-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 13.5px; }
+    .tcsk-l-steps li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; }
+    .tcsk-l-n { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #2B6CB0; color: #FFFFFF; font-size: 10.5px; }
+    .tcsk-l-well { color: #252423; }
+    .tcsk-l-links { display: grid; gap: 7px; }
+    .tcsk-l-card { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border: 1px solid #E1DFDD; border-radius: 6px; background: #F7F6F3; color: #252423; text-decoration: none; font-size: 13.5px; cursor: pointer; }
+    .tcsk-l-card:hover, .tcsk-l-card:focus-visible { border-color: #2B6CB0; outline: none; }
+    .tcsk-l-sub { margin-left: auto; color: #8A8886; font-size: 11px; }
+    .tcsk-l-inline { display: flex; gap: 14px; flex-wrap: wrap; }
+    .tcsk-l-a { color: #2B6CB0; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .tcsk-l-a:hover, .tcsk-l-a:focus-visible { text-decoration: underline; outline: none; }
+    .tcsk-l-pro { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; border-top: 1px solid #EDEBE9; padding-top: 12px; font-size: 13px; }
+    .tcsk-l-chip { font-size: 10px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: #E3F2E8; color: #2F7A47; }
+    .tcsk-l-do { margin: 0; font-size: 12px; line-height: 1.45; }
+}
+.tcsk-landing-m {
+    .tcsk-l-box { gap: 11px; padding: 16px 20px; }
+    .tcsk-l-icon { width: 34px; height: 34px; }
+    .tcsk-l-title { font-size: 16px; }
+    .tcsk-l-tag, .tcsk-l-steps, .tcsk-l-inline { font-size: 12.5px; }
+    .tcsk-l-pro { font-size: 12px; padding-top: 9px; }
+}
+.tcsk-landing-s {
+    .tcsk-l-box { gap: 8px; padding: 12px 14px; }
+    .tcsk-l-icon { width: 26px; height: 26px; border-radius: 6px; }
+    .tcsk-l-title { font-size: 14px; }
+    .tcsk-l-inline { font-size: 12px; }
+}
+
+// Asistente de configuración: panel flotante abajo, solo editando
+.tcsk-guide {
+    display: none;
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    // Panel compacto en la esquina: el gráfico tiene que seguir viéndose mientras se configura.
+    width: 320px;
+    max-width: calc(100% - 16px);
+    max-height: calc(100% - 16px);
+    overflow: auto;
+    border: 1px solid #2B6CB0;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    padding: 8px 10px;
+    box-sizing: border-box;
+    z-index: 20;
+    font: 11.5px/1.35 "Segoe UI", wf_segoe-ui_normal, helvetica, arial, sans-serif;
+    cursor: default;
+    .tcsk-g-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 700; div { flex: 1; } }
+    .tcsk-g-close { border: none; background: transparent; cursor: pointer; font-size: 13px; }
+    .tcsk-g-title { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+    .tcsk-g-item { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; span:first-child { font-weight: 700; width: 12px; flex-shrink: 0; } }
+    .tcsk-g-note { font-size: 11px; margin-top: 4px; }
+    .tcsk-g-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+    .tcsk-g-btn { font: 600 12px "Segoe UI", wf_segoe-ui_semibold, helvetica, arial, sans-serif; border-radius: 4px; padding: 3px 12px; cursor: pointer; border: 1px solid; }
+    .tcsk-g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+    .tcsk-g-chip { border-style: solid; border-radius: 6px; padding: 4px; cursor: pointer; background: #FFFFFF; font: 11px "Segoe UI", wf_segoe-ui_normal, helvetica, arial, sans-serif; color: #252423; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+}
+
+// Región viva para el lector de pantalla: fuera de la vista, pero leída.
+.tcsk-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+// Marca de compilación de las builds de prueba (vacía en producción).
+.tcsk-stamp { display: none; position: absolute; right: 3px; bottom: 1px; background: rgba(255,255,255,.8); font-size: 9px; color: #A19F9D; pointer-events: none; z-index: 30; }
+.tcsk-l-hint { color: #A4262C; font-weight: 600; }
+.tcsk-note { cursor: default; }

@@ -1,0 +1,982 @@
+{
+  "dataRoles": [
+    {
+      "name": "source",
+      "kind": "Grouping",
+      "displayName": "Source",
+      "displayNameKey": "Role_source",
+      "description": "Where each flow starts. Use with Target (pairs mode).",
+      "descriptionKey": "Role_source_Desc"
+    },
+    {
+      "name": "target",
+      "kind": "Grouping",
+      "displayName": "Target",
+      "displayNameKey": "Role_target",
+      "description": "Where each flow ends. Use with Source (pairs mode).",
+      "descriptionKey": "Role_target_Desc"
+    },
+    {
+      "name": "stages",
+      "kind": "Grouping",
+      "displayName": "Stages",
+      "displayNameKey": "Role_stages",
+      "description": "Two to ten fields, one column per field: channel, region, product (stages mode).",
+      "descriptionKey": "Role_stages_Desc"
+    },
+    {
+      "name": "concept",
+      "kind": "Grouping",
+      "displayName": "Concept",
+      "displayNameKey": "Role_concept",
+      "description": "Income statement lines with a signed amount: income positive, costs negative (balance mode).",
+      "descriptionKey": "Role_concept_Desc"
+    },
+    {
+      "name": "conceptGroup",
+      "kind": "Grouping",
+      "displayName": "Concept group (Pro)",
+      "displayNameKey": "Role_conceptGroup",
+      "description": "Subtotal each concept belongs to: revenue, gross margin, operating result.",
+      "descriptionKey": "Role_conceptGroup_Desc"
+    },
+    {
+      "name": "entity",
+      "kind": "Grouping",
+      "displayName": "Entity",
+      "displayNameKey": "Role_entity",
+      "description": "The customer, product or account that moves between states (migration mode).",
+      "descriptionKey": "Role_entity_Desc"
+    },
+    {
+      "name": "period",
+      "kind": "Grouping",
+      "displayName": "Period",
+      "displayNameKey": "Role_period",
+      "description": "The date or period of each state (migration mode).",
+      "descriptionKey": "Role_period_Desc"
+    },
+    {
+      "name": "state",
+      "kind": "Grouping",
+      "displayName": "State",
+      "displayNameKey": "Role_state",
+      "description": "The state of the entity in each period: segment, tier, status (migration mode).",
+      "descriptionKey": "Role_state_Desc"
+    },
+    {
+      "name": "nodeGroup",
+      "kind": "Grouping",
+      "displayName": "Node group (Pro)",
+      "displayNameKey": "Role_nodeGroup",
+      "description": "A field that groups nodes into clusters.",
+      "descriptionKey": "Role_nodeGroup_Desc"
+    },
+    {
+      "name": "panel",
+      "kind": "Grouping",
+      "displayName": "Small multiples (Pro)",
+      "displayNameKey": "Role_panel",
+      "description": "One diagram per value, on a shared scale.",
+      "descriptionKey": "Role_panel_Desc"
+    },
+    {
+      "name": "values",
+      "kind": "Measure",
+      "displayName": "Value",
+      "displayNameKey": "Role_values",
+      "description": "The size of each flow, or the signed amount in balance mode.",
+      "descriptionKey": "Role_values_Desc"
+    },
+    {
+      "name": "comparison",
+      "kind": "Measure",
+      "displayName": "Comparison (Pro)",
+      "displayNameKey": "Role_comparison",
+      "description": "Budget or prior period, to compare every flow.",
+      "descriptionKey": "Role_comparison_Desc"
+    },
+    {
+      "name": "tooltips",
+      "kind": "Measure",
+      "displayName": "Tooltips",
+      "displayNameKey": "Role_tooltips",
+      "description": "Extra values in the tooltip, up to 10.",
+      "descriptionKey": "Role_tooltips_Desc"
+    }
+  ],
+  "dataViewMappings": [
+    {
+      "conditions": [
+        {
+          "source": {
+            "max": 1
+          },
+          "target": {
+            "max": 1
+          },
+          "stages": {
+            "max": 0
+          },
+          "concept": {
+            "max": 0
+          },
+          "conceptGroup": {
+            "max": 0
+          },
+          "entity": {
+            "max": 0
+          },
+          "period": {
+            "max": 0
+          },
+          "state": {
+            "max": 0
+          },
+          "nodeGroup": {
+            "max": 1
+          },
+          "panel": {
+            "max": 1
+          },
+          "values": {
+            "max": 1
+          },
+          "comparison": {
+            "max": 1
+          },
+          "tooltips": {
+            "max": 10
+          }
+        },
+        {
+          "source": {
+            "max": 0
+          },
+          "target": {
+            "max": 0
+          },
+          "stages": {
+            "max": 10
+          },
+          "concept": {
+            "max": 0
+          },
+          "conceptGroup": {
+            "max": 0
+          },
+          "entity": {
+            "max": 0
+          },
+          "period": {
+            "max": 0
+          },
+          "state": {
+            "max": 0
+          },
+          "nodeGroup": {
+            "max": 1
+          },
+          "panel": {
+            "max": 1
+          },
+          "values": {
+            "max": 1
+          },
+          "comparison": {
+            "max": 1
+          },
+          "tooltips": {
+            "max": 10
+          }
+        },
+        {
+          "source": {
+            "max": 0
+          },
+          "target": {
+            "max": 0
+          },
+          "stages": {
+            "max": 0
+          },
+          "concept": {
+            "max": 1
+          },
+          "conceptGroup": {
+            "max": 1
+          },
+          "entity": {
+            "max": 0
+          },
+          "period": {
+            "max": 0
+          },
+          "state": {
+            "max": 0
+          },
+          "nodeGroup": {
+            "max": 1
+          },
+          "panel": {
+            "max": 1
+          },
+          "values": {
+            "max": 1
+          },
+          "comparison": {
+            "max": 1
+          },
+          "tooltips": {
+            "max": 10
+          }
+        },
+        {
+          "source": {
+            "max": 0
+          },
+          "target": {
+            "max": 0
+          },
+          "stages": {
+            "max": 0
+          },
+          "concept": {
+            "max": 0
+          },
+          "conceptGroup": {
+            "max": 0
+          },
+          "entity": {
+            "max": 1
+          },
+          "period": {
+            "max": 1
+          },
+          "state": {
+            "max": 1
+          },
+          "nodeGroup": {
+            "max": 1
+          },
+          "panel": {
+            "max": 1
+          },
+          "values": {
+            "max": 1
+          },
+          "comparison": {
+            "max": 1
+          },
+          "tooltips": {
+            "max": 10
+          }
+        }
+      ],
+      "categorical": {
+        "categories": {
+          "select": [
+            {
+              "bind": {
+                "to": "source"
+              }
+            },
+            {
+              "bind": {
+                "to": "target"
+              }
+            },
+            {
+              "for": {
+                "in": "stages"
+              }
+            },
+            {
+              "bind": {
+                "to": "concept"
+              }
+            },
+            {
+              "bind": {
+                "to": "conceptGroup"
+              }
+            },
+            {
+              "bind": {
+                "to": "entity"
+              }
+            },
+            {
+              "bind": {
+                "to": "period"
+              }
+            },
+            {
+              "bind": {
+                "to": "state"
+              }
+            },
+            {
+              "bind": {
+                "to": "nodeGroup"
+              }
+            },
+            {
+              "bind": {
+                "to": "panel"
+              }
+            }
+          ],
+          "dataReductionAlgorithm": {
+            "window": {
+              "count": 30000
+            }
+          }
+        },
+        "values": {
+          "select": [
+            {
+              "bind": {
+                "to": "values"
+              }
+            },
+            {
+              "bind": {
+                "to": "comparison"
+              }
+            },
+            {
+              "for": {
+                "in": "tooltips"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "objects": {
+    "general": {
+      "displayName": "General",
+      "displayNameKey": "Obj_general",
+      "properties": {
+        "formatString": {
+          "displayName": "Format string",
+          "displayNameKey": "Prop_general_formatString",
+          "type": {
+            "formatting": {
+              "formatString": true
+            }
+          }
+        }
+      }
+    },
+    "style": {
+      "displayName": "Style template",
+      "displayNameKey": "Obj_style",
+      "properties": {
+        "template": {
+          "displayName": "Template",
+          "displayNameKey": "Prop_style_template",
+          "type": {
+            "enumeration": [
+              {
+                "value": "report",
+                "displayName": "Report theme",
+                "displayNameKey": "Enum_tpl_report"
+              },
+              {
+                "value": "classic",
+                "displayName": "Classic",
+                "displayNameKey": "Enum_tpl_classic"
+              },
+              {
+                "value": "boardroom",
+                "displayName": "Boardroom (Pro)",
+                "displayNameKey": "Enum_tpl_boardroom"
+              },
+              {
+                "value": "ledger",
+                "displayName": "Ledger (Pro)",
+                "displayNameKey": "Enum_tpl_ledger"
+              },
+              {
+                "value": "editorial",
+                "displayName": "Editorial (Pro)",
+                "displayNameKey": "Enum_tpl_editorial"
+              },
+              {
+                "value": "signal",
+                "displayName": "Signal (Pro)",
+                "displayNameKey": "Enum_tpl_signal"
+              },
+              {
+                "value": "aurora",
+                "displayName": "Aurora (Pro)",
+                "displayNameKey": "Enum_tpl_aurora"
+              },
+              {
+                "value": "terrace",
+                "displayName": "Terrace (Pro)",
+                "displayNameKey": "Enum_tpl_terrace"
+              }
+            ]
+          }
+        },
+        "guide": {
+          "displayName": "Setup guide",
+          "displayNameKey": "Prop_style_guide",
+          "type": {
+            "bool": true
+          }
+        }
+      }
+    },
+    "order": {
+      "displayName": "Sorting",
+      "displayNameKey": "Obj_order",
+      "properties": {
+        "nodeOrder": {
+          "displayName": "Node order",
+          "displayNameKey": "Prop_order_nodeOrder",
+          "type": {
+            "enumeration": [
+              {
+                "value": "model",
+                "displayName": "Data model",
+                "displayNameKey": "Enum_no_model"
+              },
+              {
+                "value": "name",
+                "displayName": "Name",
+                "displayNameKey": "Enum_no_name"
+              },
+              {
+                "value": "value",
+                "displayName": "Value",
+                "displayNameKey": "Enum_no_value"
+              },
+              {
+                "value": "crossings",
+                "displayName": "Minimize crossings (reorders when you filter)",
+                "displayNameKey": "Enum_no_crossings"
+              }
+            ]
+          }
+        },
+        "blankStage": {
+          "displayName": "Skip stages: empty stage value",
+          "displayNameKey": "Prop_order_blankStage",
+          "type": {
+            "enumeration": [
+              {
+                "value": "blank",
+                "displayName": "Show as (Blank)",
+                "displayNameKey": "Enum_bs_blank"
+              },
+              {
+                "value": "skip",
+                "displayName": "Skip the stage",
+                "displayNameKey": "Enum_bs_skip"
+              },
+              {
+                "value": "end",
+                "displayName": "End the path",
+                "displayNameKey": "Enum_bs_end"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "nodes": {
+      "displayName": "Nodes",
+      "displayNameKey": "Obj_nodes",
+      "properties": {
+        "fill": {
+          "displayName": "Color (fx)",
+          "displayNameKey": "Prop_nodes_fill",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "nodeColor": {
+          "displayName": "Node color",
+          "displayNameKey": "Prop_nodes_nodeColor",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "width": {
+          "displayName": "Width (0 = automatic)",
+          "displayNameKey": "Prop_nodes_width",
+          "type": {
+            "numeric": true
+          }
+        },
+        "gap": {
+          "displayName": "Space between nodes (0 = automatic)",
+          "displayNameKey": "Prop_nodes_gap",
+          "type": {
+            "numeric": true
+          }
+        },
+        "shape": {
+          "displayName": "Shape",
+          "displayNameKey": "Prop_nodes_shape",
+          "type": {
+            "enumeration": [
+              {
+                "value": "bar",
+                "displayName": "Bar",
+                "displayNameKey": "Enum_sh_bar"
+              },
+              {
+                "value": "rounded",
+                "displayName": "Rounded",
+                "displayNameKey": "Enum_sh_rounded"
+              },
+              {
+                "value": "capsule",
+                "displayName": "Capsule",
+                "displayNameKey": "Enum_sh_capsule"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "flows": {
+      "displayName": "Flows",
+      "displayNameKey": "Obj_flows",
+      "properties": {
+        "colorBy": {
+          "displayName": "Color flows by",
+          "displayNameKey": "Prop_flows_colorBy",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto (balance: by sign, else source)",
+                "displayNameKey": "Enum_cb_auto"
+              },
+              {
+                "value": "source",
+                "displayName": "Source",
+                "displayNameKey": "Enum_cb_source"
+              },
+              {
+                "value": "target",
+                "displayName": "Target",
+                "displayNameKey": "Enum_cb_target"
+              },
+              {
+                "value": "neutral",
+                "displayName": "Neutral",
+                "displayNameKey": "Enum_cb_neutral"
+              }
+            ]
+          }
+        },
+        "fill": {
+          "displayName": "Color (fx)",
+          "displayNameKey": "Prop_flows_fill",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "opacity": {
+          "displayName": "Opacity %",
+          "displayNameKey": "Prop_flows_opacity",
+          "type": {
+            "numeric": true
+          }
+        },
+        "curvature": {
+          "displayName": "Curvature %",
+          "displayNameKey": "Prop_flows_curvature",
+          "type": {
+            "numeric": true
+          }
+        },
+        "arrows": {
+          "displayName": "Directional arrows",
+          "displayNameKey": "Prop_flows_arrows",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto (returns and loops)",
+                "displayNameKey": "Enum_ar_auto"
+              },
+              {
+                "value": "always",
+                "displayName": "Always",
+                "displayNameKey": "Enum_ar_always"
+              },
+              {
+                "value": "off",
+                "displayName": "Off",
+                "displayNameKey": "Enum_ar_off"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "labels": {
+      "displayName": "Labels",
+      "displayNameKey": "Obj_labels",
+      "properties": {
+        "show": {
+          "displayName": "Node labels",
+          "displayNameKey": "Prop_labels_show",
+          "type": {
+            "bool": true
+          }
+        },
+        "content": {
+          "displayName": "Node label content",
+          "displayNameKey": "Prop_labels_content",
+          "type": {
+            "enumeration": [
+              {
+                "value": "all",
+                "displayName": "Name, value and % of stage",
+                "displayNameKey": "Enum_lc_all"
+              },
+              {
+                "value": "value",
+                "displayName": "Name and value",
+                "displayNameKey": "Enum_lc_value"
+              },
+              {
+                "value": "name",
+                "displayName": "Name",
+                "displayNameKey": "Enum_lc_name"
+              }
+            ]
+          }
+        },
+        "flowLabels": {
+          "displayName": "Flow labels",
+          "displayNameKey": "Prop_labels_flowLabels",
+          "type": {
+            "bool": true
+          }
+        },
+        "flowContent": {
+          "displayName": "Flow label content",
+          "displayNameKey": "Prop_labels_flowContent",
+          "type": {
+            "enumeration": [
+              {
+                "value": "value",
+                "displayName": "Value",
+                "displayNameKey": "Enum_fc_value"
+              },
+              {
+                "value": "both",
+                "displayName": "Value and % of source",
+                "displayNameKey": "Enum_fc_both"
+              }
+            ]
+          }
+        },
+        "headers": {
+          "displayName": "Stage headers",
+          "displayNameKey": "Prop_labels_headers",
+          "type": {
+            "bool": true
+          }
+        },
+        "fontFamily": {
+          "displayName": "Font",
+          "displayNameKey": "Prop_labels_fontFamily",
+          "type": {
+            "formatting": {
+              "fontFamily": true
+            }
+          }
+        },
+        "fontSize": {
+          "displayName": "Text size",
+          "displayNameKey": "Prop_labels_fontSize",
+          "type": {
+            "formatting": {
+              "fontSize": true
+            }
+          }
+        },
+        "bold": {
+          "displayName": "Bold",
+          "displayNameKey": "Prop_labels_bold",
+          "type": {
+            "bool": true
+          }
+        },
+        "color": {
+          "displayName": "Text color (empty = automatic)",
+          "displayNameKey": "Prop_labels_color",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "units": {
+          "displayName": "Display units",
+          "displayNameKey": "Prop_labels_units",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Auto",
+                "displayNameKey": "Enum_un_auto"
+              },
+              {
+                "value": "none",
+                "displayName": "None",
+                "displayNameKey": "Enum_un_none"
+              },
+              {
+                "value": "thousands",
+                "displayName": "Thousands",
+                "displayNameKey": "Enum_un_thousands"
+              },
+              {
+                "value": "millions",
+                "displayName": "Millions",
+                "displayNameKey": "Enum_un_millions"
+              },
+              {
+                "value": "billions",
+                "displayName": "Billions",
+                "displayNameKey": "Enum_un_billions"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "balance": {
+      "displayName": "Balance",
+      "displayNameKey": "Obj_balance",
+      "properties": {
+        "costsAs": {
+          "displayName": "Costs stored as",
+          "displayNameKey": "Prop_balance_costsAs",
+          "type": {
+            "enumeration": [
+              {
+                "value": "negative",
+                "displayName": "Negative",
+                "displayNameKey": "Enum_ca_negative"
+              },
+              {
+                "value": "positive",
+                "displayName": "Positive (expense accounts)",
+                "displayNameKey": "Enum_ca_positive"
+              }
+            ]
+          }
+        },
+        "totalLabel": {
+          "displayName": "Total label (empty = automatic)",
+          "displayNameKey": "Prop_balance_totalLabel",
+          "type": {
+            "text": true
+          }
+        },
+        "resultLabel": {
+          "displayName": "Result label (empty = automatic)",
+          "displayNameKey": "Prop_balance_resultLabel",
+          "type": {
+            "text": true
+          }
+        },
+        "lossLabel": {
+          "displayName": "Loss label (empty = automatic)",
+          "displayNameKey": "Prop_balance_lossLabel",
+          "type": {
+            "text": true
+          }
+        },
+        "incomeColor": {
+          "displayName": "Income color",
+          "displayNameKey": "Prop_balance_incomeColor",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "costColor": {
+          "displayName": "Cost color",
+          "displayNameKey": "Prop_balance_costColor",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "profitColor": {
+          "displayName": "Profit color",
+          "displayNameKey": "Prop_balance_profitColor",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "lossColor": {
+          "displayName": "Loss color",
+          "displayNameKey": "Prop_balance_lossColor",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "status": {
+      "displayName": "Status line",
+      "displayNameKey": "Obj_status",
+      "properties": {
+        "show": {
+          "displayName": "Show",
+          "displayNameKey": "Prop_status_show",
+          "type": {
+            "bool": true
+          }
+        },
+        "equation": {
+          "displayName": "Balance equation",
+          "displayNameKey": "Prop_status_equation",
+          "type": {
+            "bool": true
+          }
+        }
+      }
+    },
+    "accessibility": {
+      "displayName": "Accessibility",
+      "displayNameKey": "Obj_accessibility",
+      "properties": {
+        "highContrast": {
+          "displayName": "High contrast",
+          "displayNameKey": "Prop_accessibility_highContrast",
+          "type": {
+            "enumeration": [
+              {
+                "value": "auto",
+                "displayName": "Automatic (Windows setting)",
+                "displayNameKey": "Enum_hc_auto"
+              },
+              {
+                "value": "on",
+                "displayName": "On",
+                "displayNameKey": "Enum_hc_on"
+              }
+            ]
+          }
+        },
+        "focusColor": {
+          "displayName": "Keyboard focus color",
+          "displayNameKey": "Prop_accessibility_focusColor",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        },
+        "focusWidth": {
+          "displayName": "Keyboard focus width",
+          "displayNameKey": "Prop_accessibility_focusWidth",
+          "type": {
+            "numeric": true
+          }
+        },
+        "minTextSize": {
+          "displayName": "Minimum text size",
+          "displayNameKey": "Prop_accessibility_minTextSize",
+          "type": {
+            "formatting": {
+              "fontSize": true
+            }
+          }
+        }
+      }
+    },
+    "background": {
+      "displayName": "Background",
+      "displayNameKey": "Obj_background",
+      "properties": {
+        "color": {
+          "displayName": "Color",
+          "displayNameKey": "Prop_background_color",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "tooltips": {
+    "supportedTypes": {
+      "default": true,
+      "canvas": true
+    },
+    "roles": [
+      "tooltips"
+    ]
+  },
+  "drilldown": {
+    "roles": [
+      "stages"
+    ],
+    "canDisableDrill": {
+      "disabledByDefault": true
+    }
+  },
+  "sorting": {
+    "default": {}
+  },
+  "supportsHighlight": true,
+  "supportsLandingPage": true,
+  "supportsEmptyDataView": true,
+  "supportsKeyboardFocus": true,
+  "supportsMultiVisualSelection": true,
+  "privileges": [],
+  "supportsOnObjectFormatting": true,
+  "enablePointerEventsFormatMode": true
+}

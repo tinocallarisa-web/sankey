@@ -1,0 +1,41 @@
+{
+  "visual": {
+    "name": "sankeyDiagramTCViz",
+    "displayName": "Sankey Diagram by TCViz",
+    "guid": "sankeyTCViz59B756D0FB854F1B817B7C8F15E3F20B",
+    "visualClassName": "Visual",
+    "version": "1.0.0.0",
+    "description": "The Sankey that tells the truth and stays still: strictly proportional ribbons, a stable layout that does not move when you filter, and an income statement drawn from concept + amount without a source/target table. Pairs, stages and balance modes.",
+    "supportUrl": "https://tinocallarisa-web.github.io/sankey/support.html",
+    "privacyTermsLink": "https://tinocallarisa-web.github.io/sankey/privacy.html",
+    "gitHubUrl": "https://github.com/tinocallarisa-web/sankey"
+  },
+  "author": {
+    "name": "TCViz",
+    "email": "support@tcviz.com"
+  },
+  "apiVersion": "5.11.1",
+  "assets": {
+    "icon": "assets/icon.png"
+  },
+  "externalJS": [],
+  "stringResources": [
+    "stringResources/en-US/resources.resjson",
+    "stringResources/de-DE/resources.resjson",
+    "stringResources/es-ES/resources.resjson",
+    "stringResources/fr-FR/resources.resjson",
+    "stringResources/it-IT/resources.resjson",
+    "stringResources/ja-JP/resources.resjson",
+    "stringResources/ko-KR/resources.resjson",
+    "stringResources/nl-NL/resources.resjson",
+    "stringResources/pl-PL/resources.resjson",
+    "stringResources/pt-BR/resources.resjson",
+    "stringResources/pt-PT/resources.resjson",
+    "stringResources/zh-CN/resources.resjson"
+  ],
+  "style": "style/visual.less",
+  "capabilities": "capabilities.json",
+  "privacyTerms": {
+    "link": "https://tinocallarisa-web.github.io/sankey/privacy.html"
+  }
+}

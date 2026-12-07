@@ -1,0 +1,1957 @@
+"use strict";
+
+/*
+ * Sankey Diagram by TCViz — hito 0 (núcleo dibujable, gratis).
+ * Especificación: C:\tcviz\utillaje\notas\sankey-SPEC.md. Base: andamiaje de Stacked Column & Bar Chart 1.0.
+ *
+ * Piezas: src/model.ts (filas → nodos y cintas, modos pares / etapas / balance), src/layout.ts (disposición propia y
+ * determinista, escala única), src/comun/* (tipografía, marca de agua y paleta comunes: no se editan aquí).
+ *
+ * Reglas de certificación que este fichero respeta (memorias de la cartera):
+ *  - Un renderingStarted y un renderingFinished/Failed por update(), que es síncrona. Los repintados internos (licencia,
+ *    selección, hover, teclado) llaman a draw()/paint()/setHover(), NUNCA a this.update().
+ *  - Identidades por columna de nodo (withCategory) con tope MAX_IDS; por encima, selección solo dentro del visual.
+ *  - Sin persistProperties en el callback de selección ni en update(); sin general.filter; allowInteractions de
+ *    hostCapabilities; textContent, nunca innerHTML.
+ *  - Medidas leídas de categorical.values[i], nunca grouped().
+ */
+
+import powerbi from "powerbi-visuals-api";
+import "./../style/visual.less";
+import {
+    HtmlSubSelectableClass, HtmlSubSelectionHelper, SubSelectableDisplayNameAttribute,
+    SubSelectableObjectNameAttribute, SubSelectableTypeAttribute,
+} from "powerbi-visuals-utils-onobjectutils";
+import { dataViewWildcard } from "powerbi-visuals-utils-dataviewutils";
+import { STRINGS } from "./strings";
+import { LANDING_ICON } from "./landingIcon";
+import { createProWatermark, renderProWatermark } from "./comun/watermark";
+import { styleSeriesColor } from "./comun/paleta";
+import { FONT_STACK, fontStack, ptToPx, TEXT_DEFAULTS, formatterFor, formatPercent } from "./comun/tipografia";
+import { buildModel, Model, MNode, MLink, DataMode } from "./model";
+import { layout, ribbonPath, backPath, LayoutOut, LNode, Rect } from "./layout";
+
+import VisualConstructorOptions = powerbi.extensibility.visual.VisualConstructorOptions;
+import VisualUpdateOptions = powerbi.extensibility.visual.VisualUpdateOptions;
+import IVisual = powerbi.extensibility.visual.IVisual;
+import IVisualHost = powerbi.extensibility.visual.IVisualHost;
+import ISelectionId = powerbi.visuals.ISelectionId;
+import ISelectionManager = powerbi.extensibility.ISelectionManager;
+import DataView = powerbi.DataView;
+import DataViewValueColumn = powerbi.DataViewValueColumn;
+import DataViewCategoryColumn = powerbi.DataViewCategoryColumn;
+
+// build-test.js la rellena con "test AAAA-MM-DD HH:MM v1.0.0.N"; en producción va vacía y no se pinta.
+const TEST_STAMP = ""; // TEST_STAMP_MARKER
+
+const SVG = "http://www.w3.org/2000/svg";
+
+// ─── Licencia (patrón de StackedColumn y Gantt) ───────────────────────────────
+
+/** Plan de pago. El Service ID que llega es editor.oferta.plan; se acepta también el Plan ID solo. */
+const PLAN_IDS = ["sankey-pro"];
+/** Y cualquier otro plan de pago de esta oferta (tramos, anual, privados) sin sacar versión. */
+const OFFER_PREFIX = "tino_callarisa.sankey-tcviz.";
+const STATE_ACTIVE = 1;
+const STATE_WARNING = 2;
+/** LicenseNotificationType.General: const enum, en runtime hace falta el número. */
+const NOTIFY_GENERAL = 0;
+
+function matchesPlan(sp: string, planId: string): boolean {
+    return sp === planId || sp.endsWith("." + planId);
+}
+function isOurPaidPlan(spIdentifier: unknown): boolean {
+    const sp = String(spIdentifier ?? "");
+    if (PLAN_IDS.some(id => matchesPlan(sp, id))) return true;
+    return sp.startsWith(OFFER_PREFIX) && !/free/i.test(sp.slice(OFFER_PREFIX.length));
+}
+
+/**
+ * Tope duro de identidades por select(): Desktop convierte la lista en ORs anidados y con miles revienta su pila
+ * (RangeError en SelectRefFinder.visitOr, Donut 25-11). Por encima, la selección se ve solo dentro del visual, con aviso.
+ */
+const MAX_IDS = 1000;
+/** 30.000 filas por ventana × 10 = tope duro de 300.000 filas (SPEC §1). */
+const MAX_FETCH_ROUNDS = 10;
+
+/** Enlaces de la pantalla de inicio. Solo los que existen: un enlace a 404 es causa de rechazo (antes de enviar, pedirlo). */
+const URL_GUIDE = "https://tinocallarisa-web.github.io/sankey/support.html";
+const URL_PRODUCT = "";
+const URL_VIDEO = "";
+
+// ─── Ajustes ──────────────────────────────────────────────────────────────────
+
+interface Settings {
+    template: string; guide: boolean;
+    nodeOrder: string; blankStage: string;
+    nodeFill: string; nodeWidth: number; nodeGap: number; nodeShape: string;
+    flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string;
+    labels: boolean; labelContent: string; flowLabels: boolean; flowContent: string; headers: boolean;
+    labelFontFamily: string; labelFontSize: number; labelBold: boolean; labelColor: string; labelUnits: string;
+    costsAs: string; totalLabel: string; resultLabel: string; lossLabel: string;
+    incomeColor: string; costColor: string; profitColor: string; lossColor: string;
+    statusShow: boolean; statusEquation: boolean;
+    hcMode: string; a11yFocusColor: string; a11yFocusWidth: number; minTextSize: number;
+    background: string;
+}
+
+/** Tamaños de letra en pt (tabla común de la colección, src/comun/tipografia.ts). */
+const DEFAULTS: Settings = {
+    template: "report", guide: true,
+    nodeOrder: "model", blankStage: "blank",
+    nodeFill: "", nodeWidth: 0, nodeGap: 0, nodeShape: "bar",
+    // Cintas al 38 % con el color del origen (SPEC §3: 35–40 %); en balance, por signo.
+    flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto",
+    labels: true, labelContent: "all", flowLabels: true, flowContent: "value", headers: true,
+    labelFontFamily: FONT_STACK, labelFontSize: TEXT_DEFAULTS.dataLabel, labelBold: false, labelColor: "", labelUnits: "auto",
+    // IBCS: ingresos neutros, costes en rojo, resultado en verde (o rojo si es pérdida).
+    costsAs: "negative", totalLabel: "", resultLabel: "", lossLabel: "",
+    incomeColor: "#6B7785", costColor: "#C4314B", profitColor: "#1E8C4E", lossColor: "#C4314B",
+    statusShow: true, statusEquation: true,
+    hcMode: "auto", a11yFocusColor: "#1F4E80", a11yFocusWidth: 2, minTextSize: TEXT_DEFAULTS.minText,
+    background: "",
+};
+
+/** Clave de ajuste → [objeto, propiedad] de capabilities.json (tools/gen_capabilities.py). */
+const PROPS: Record<keyof Settings, [string, string]> = {
+    template: ["style", "template"], guide: ["style", "guide"],
+    nodeOrder: ["order", "nodeOrder"], blankStage: ["order", "blankStage"],
+    nodeFill: ["nodes", "fill"], nodeWidth: ["nodes", "width"], nodeGap: ["nodes", "gap"], nodeShape: ["nodes", "shape"],
+    flowColorBy: ["flows", "colorBy"], flowFill: ["flows", "fill"], flowOpacity: ["flows", "opacity"], flowCurv: ["flows", "curvature"],
+    arrows: ["flows", "arrows"],
+    labels: ["labels", "show"], labelContent: ["labels", "content"], flowLabels: ["labels", "flowLabels"], flowContent: ["labels", "flowContent"],
+    headers: ["labels", "headers"], labelFontFamily: ["labels", "fontFamily"], labelFontSize: ["labels", "fontSize"], labelBold: ["labels", "bold"],
+    labelColor: ["labels", "color"], labelUnits: ["labels", "units"],
+    costsAs: ["balance", "costsAs"], totalLabel: ["balance", "totalLabel"], resultLabel: ["balance", "resultLabel"], lossLabel: ["balance", "lossLabel"],
+    incomeColor: ["balance", "incomeColor"], costColor: ["balance", "costColor"], profitColor: ["balance", "profitColor"], lossColor: ["balance", "lossColor"],
+    statusShow: ["status", "show"], statusEquation: ["status", "equation"],
+    hcMode: ["accessibility", "highContrast"], a11yFocusColor: ["accessibility", "focusColor"], a11yFocusWidth: ["accessibility", "focusWidth"],
+    minTextSize: ["accessibility", "minTextSize"],
+    background: ["background", "color"],
+};
+
+/**
+ * Estilos de la colección (mismos tokens que KPI Card, Treemap, Marimekko y Stacked Column): una página se lee como un
+ * solo informe. Report theme y Classic gratis; los seis, Pro con vista previa. Una plantilla solo rellena lo que el
+ * usuario no ha tocado. Alto contraste manda sobre el estilo.
+ */
+const PRO_STYLES = ["boardroom", "ledger", "editorial", "signal", "aurora", "terrace"];
+interface StyleTokens { bg: string; text: string; axis: string; grid: string; plan: string; up: string; down: string; series: string[]; font?: string; grad?: string; }
+const STYLE_TOKENS: Record<string, StyleTokens> = {
+    boardroom: { bg: "#16263D", text: "#F2F0E8", axis: "#9FB0C6", grid: "#2A3E5C", plan: "#6FCF97", up: "#6FCF97", down: "#EB8A7B", series: ["#C9A45C", "#8FB8E8", "#EB8A7B", "#6FCF97", "#C5D3E3"] },
+    ledger: { bg: "#FBF8EF", text: "#231F16", axis: "#6E6652", grid: "#D9D2BE", plan: "#946A10", up: "#2F6B3B", down: "#A32A2A", series: ["#7A1F1F", "#3A3528", "#2F6B3B", "#946A10", "#B7AD92"], font: "Georgia, serif" },
+    editorial: { bg: "#FFFFFF", text: "#111111", axis: "#5F5F5F", grid: "#E2E2E2", plan: "#111111", up: "#111111", down: "#D7263D", series: ["#D7263D", "#111111", "#5F5F5F", "#BDBDBD", "#8C1C2B"], font: "Georgia, serif" },
+    signal: { bg: "#FFFFFF", text: "#14202B", axis: "#566472", grid: "#D9DEE4", plan: "#B7791F", up: "#1F7A4D", down: "#C0392B", series: ["#1F7A4D", "#14202B", "#B7791F", "#C0392B", "#9AA5B1"] },
+    aurora: { bg: "#10395E", text: "#FFFFFF", axis: "#C5D3E3", grid: "#3A5C7E", plan: "#FFD27D", up: "#7CE7D0", down: "#FF9DB0", series: ["#7CE7D0", "#FFD27D", "#FF9DB0", "#9DB7FF", "#C5D3E3"], grad: "linear-gradient(135deg, #1B1147, #10395E 50%, #0B5A5E)" },
+    terrace: { bg: "#FBF5EC", text: "#3A2A1E", axis: "#7A6450", grid: "#E5D6C2", plan: "#5E7128", up: "#5E7128", down: "#B5372A", series: ["#B5532A", "#5E7128", "#B5782A", "#B5372A", "#C9A77E"] },
+};
+/** Paleta Classic: los colores por defecto de Power BI, fijos aunque cambie el tema. */
+const CLASSIC = ["#118DFF", "#12239E", "#E66C37", "#6B007B", "#E044A7", "#744EC2", "#D9B300", "#D64550", "#197278", "#1AAB40"];
+/** Cuántos colores del tema se piden (claves fijas, siempre en el mismo orden: el color sale del nombre, no del orden). */
+const THEME_SLOTS = 12;
+const TEMPLATES: Record<string, Partial<Settings>> = { report: {}, classic: {} };
+for (const k of PRO_STYLES) {
+    const t = STYLE_TOKENS[k];
+    TEMPLATES[k] = { incomeColor: t.axis, costColor: t.down, profitColor: t.up, lossColor: t.down };
+}
+
+function templateName(raw: unknown): string {
+    const v = String(raw ?? "") || DEFAULTS.template;
+    return TEMPLATES[v] ? v : DEFAULTS.template;
+}
+
+type Objects = powerbi.DataViewObjects | undefined;
+
+function readSettings(objects: Objects): Settings {
+    const tplName = templateName(objects?.["style"]?.["template"]);
+    const tpl = TEMPLATES[tplName];
+    const out: any = {};
+    for (const key of Object.keys(PROPS) as (keyof Settings)[]) {
+        const [obj, prop] = PROPS[key];
+        const raw = objects?.[obj]?.[prop];
+        if (raw !== undefined && raw !== null) {
+            out[key] = typeof raw === "object" && (raw as any).solid ? (raw as any).solid.color : raw;
+        } else {
+            out[key] = tpl[key] !== undefined ? tpl[key] : DEFAULTS[key];
+        }
+    }
+    out.template = tplName;
+    return out as Settings;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number.isFinite(Number(v)) ? Number(v) : lo));
+
+/** FNV-1a de 32 bits: el color de un nodo sale de su nombre, no de su posición (no cambia al filtrar). */
+function hashName(s: string): number {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return h >>> 0;
+}
+
+// ─── Color: contraste ─────────────────────────────────────────────────────────
+
+function hexToRgb(hex: string): [number, number, number] | null {
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((hex || "").trim());
+    if (!m) return null;
+    let h = m[1];
+    if (h.length === 3) h = h.split("").map(c => c + c).join("");
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+function luminance(hex: string): number {
+    const c = hexToRgb(hex);
+    if (!c) return 1;
+    const f = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+}
+function contrastRatio(a: string, b: string): number {
+    const la = luminance(a), lb = luminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+/** El color elegido si se lee (≥ 4,5:1) sobre el fondo; si no, blanco o casi negro. */
+function readableInk(chosen: string, bg: string): string {
+    if (!hexToRgb(bg)) return chosen || "#252423";
+    if (chosen && hexToRgb(chosen) && contrastRatio(chosen, bg) >= 4.5) return chosen;
+    return contrastRatio("#FFFFFF", bg) >= contrastRatio("#252423", bg) ? "#FFFFFF" : "#252423";
+}
+
+// ─── Tipos de dibujo ──────────────────────────────────────────────────────────
+
+/** Algo que se puede seleccionar: un nodo («n:») o una cinta («l:»), con sus identidades. */
+interface Item { key: string; ids: ISelectionId[]; node?: MNode; link?: MLink; }
+interface ProFeature { id: string; label: string; }
+interface HC { on: boolean; fg: string; bg: string; sel: string; }
+type Tier = "s" | "m" | "l";
+
+// ─── Visual ───────────────────────────────────────────────────────────────────
+
+export class Visual implements IVisual {
+    private host: IVisualHost;
+    private root: HTMLDivElement;
+    private svg: SVGSVGElement;
+    private landingEl: HTMLDivElement;
+    private watermarkEl: HTMLDivElement;
+    private noteEl: HTMLDivElement;
+    private guideEl: HTMLDivElement;
+    private liveEl: HTMLDivElement;
+    private stampEl: HTMLDivElement;
+    private selectionManager: ISelectionManager;
+    private events: powerbi.extensibility.IVisualEventService;
+    private loc: powerbi.extensibility.ILocalizationManager;
+    private measureCtx: CanvasRenderingContext2D | null = null;
+    private s: Settings = DEFAULTS;
+    private model: Model | null = null;
+    private lay: LayoutOut | null = null;
+    private items = new Map<string, Item>();
+    /** Clave de identidad → items (un id puede servir a un nodo y a su cinta en balance). */
+    private idToItems = new Map<string, string[]>();
+    private colors = new Map<string, string>();
+    /** Selector de cada nodo (color por nodo en el panel). */
+    private nodeSelector = new Map<string, any>();
+    private linkColors = new Map<string, string>();
+    private rowVal: number[] = [];
+    private emptyReason = "";
+    private mode: DataMode = "pairs";
+    private valueFormat: string | undefined;
+    private nodeFmt = new Map<string, string | undefined>();
+    private measureName = "";
+    private colNames: string[] = [];
+    private tipCols: DataViewValueColumn[] = [];
+    private lastOptions: VisualUpdateOptions | null = null;
+    private lastDv: DataView | undefined;
+    private hasData = false;
+    private restoredIds: ISelectionId[] = [];
+    /** Selección por encima de MAX_IDS: solo dentro del visual, con aviso. */
+    private localKeys: Set<string> | null = null;
+    private localRows = 0;
+    private keySeq = 0;
+    private keyboardNav = false;
+    private focusKey = "";
+    private sc = 1;
+    private tier: Tier = "m";
+    private curLook: StyleTokens | null = null;
+    private themePal: string[] = [];
+    private hoverKey: string | null = null;
+    private drawNotes: string[] = [];
+    public visualOnObjectFormatting: powerbi.extensibility.visual.VisualOnObjectFormatting;
+    private subSelectionHelper: HtmlSubSelectionHelper;
+    private formatMode = false;
+    private guideStep = 2;
+    private lastFetchCount = 0;
+    private fetchRounds = 0;
+    private truncatedAt = 0;
+
+    // Licencia
+    private isPro = false; // ISPRO_MARKER
+    private licenseRequested = false;
+    private licenseResolved = false;
+    private licenseEnvUnsupported = false;
+    private lastBlockedNotice = "";
+    private licenseIconShown = false;
+    private licenseIconTimer: number | null = null;
+    private destroyed = false;
+
+    constructor(options: VisualConstructorOptions) {
+        this.host = options.host;
+        this.events = options.host.eventService;
+        this.loc = options.host.createLocalizationManager();
+        this.selectionManager = options.host.createSelectionManager();
+
+        this.root = document.createElement("div");
+        this.root.className = "tcsk";
+        options.element.appendChild(this.root);
+        this.svg = document.createElementNS(SVG, "svg") as SVGSVGElement;
+        this.svg.setAttribute("role", "listbox");
+        this.svg.setAttribute("aria-multiselectable", "true");
+        this.root.appendChild(this.svg);
+        this.landingEl = document.createElement("div");
+        this.landingEl.className = "tcsk-landing";
+        this.root.appendChild(this.landingEl);
+        this.noteEl = document.createElement("div");
+        this.noteEl.className = "tcsk-note";
+        this.root.appendChild(this.noteEl);
+        this.liveEl = document.createElement("div");
+        this.liveEl.className = "tcsk-live";
+        this.liveEl.setAttribute("aria-live", "polite");
+        this.root.appendChild(this.liveEl);
+        this.stampEl = document.createElement("div");
+        this.stampEl.className = "tcsk-stamp";
+        this.root.appendChild(this.stampEl);
+        this.watermarkEl = createProWatermark(this.root);
+        this.guideEl = document.createElement("div");
+        this.guideEl.className = "tcsk-guide";
+        this.root.appendChild(this.guideEl);
+        try { this.measureCtx = document.createElement("canvas").getContext("2d"); } catch { this.measureCtx = null; }
+
+        this.subSelectionHelper = HtmlSubSelectionHelper.createHtmlSubselectionHelper({
+            hostElement: options.element,
+            subSelectionService: options.host.subSelectionService,
+            selectionIdCallback: () => undefined,
+        });
+        this.visualOnObjectFormatting = {
+            getSubSelectionStyles: (subs) => this.getSubSelectionStyles(subs),
+            getSubSelectionShortcuts: (subs) => this.getSubSelectionShortcuts(subs),
+            getSubSelectables: (filter) => this.subSelectionHelper.getAllSubSelectables(filter),
+        };
+
+        this.svg.addEventListener("click", (e) => {
+            if ((e.target as Element).closest?.("[data-item],[data-head]")) return;
+            if (!this.canInteract || this.formatMode) return;
+            this.localKeys = null;
+            this.restoredIds = [];
+            this.selectionManager.clear().then(() => this.paint());
+        });
+        this.svg.addEventListener("contextmenu", (e) => {
+            if ((e.target as Element).closest?.("[data-item]")) return;
+            e.preventDefault();
+            if (!this.canInteract) return;
+            this.selectionManager.showContextMenu({} as ISelectionId, { x: e.clientX, y: e.clientY });
+        });
+        // Marcadores y selección hecha desde fuera: solo repintar. Nunca persistProperties aquí.
+        this.selectionManager.registerOnSelectCallback((ids: ISelectionId[]) => {
+            this.restoredIds = ids || [];
+            this.localKeys = null;
+            this.paint();
+        });
+    }
+
+    public destroy(): void {
+        this.destroyed = true;
+        this.cancelLicenseIcon();
+    }
+
+    private get canInteract(): boolean {
+        const h: any = this.host;
+        return (h.hostCapabilities?.allowInteractions ?? h.allowInteractions) !== false;
+    }
+
+    // ── Textos ────────────────────────────────────────────────────────────────
+
+    /**
+     * Primero la tabla del bundle (src/strings.ts): Power BI Desktop solo traduce con getDisplayName las claves
+     * declaradas en capabilities.json, y los textos propios del visual no lo están. Fallback: idioma → idioma base → en-US.
+     */
+    private t(key: string, fallback: string): string {
+        const own = this.stringsFor()?.[key];
+        if (own) return own;
+        try { const v = this.loc.getDisplayName(key); return v && v !== key ? v : fallback; } catch { return fallback; }
+    }
+
+    private stringsFor(): Record<string, string> | undefined {
+        const loc = String(this.host?.locale || "");
+        if (!loc || /^en/i.test(loc)) return undefined;
+        if (STRINGS[loc]) return STRINGS[loc];
+        const lang = loc.split("-")[0].toLowerCase();
+        const k = Object.keys(STRINGS).sort().find(x => x.toLowerCase().startsWith(lang + "-"));
+        return k ? STRINGS[k] : undefined;
+    }
+
+    private get culture(): string { return this.host.locale; }
+
+    // ── Update ────────────────────────────────────────────────────────────────
+
+    public update(options: VisualUpdateOptions): void {
+        this.events.renderingStarted(options);
+        try {
+            this.lastOptions = options;
+            const dv = options.dataViews?.[0];
+            this.lastDv = dv;
+            this.s = readSettings(dv?.metadata?.objects);
+            this.formatMode = !!(options as any).formatMode;
+            this.subSelectionHelper.setFormatMode(this.formatMode);
+            if (dv && this.streamSegments(options, dv)) {
+                // Se ha pedido el siguiente bloque: Power BI volverá a llamar a update() con todo junto.
+                this.events.renderingFinished(options);
+                return;
+            }
+            this.readData();
+            if (this.hasData) this.requestLicense();
+            this.draw();
+            this.updateOutlines(options);
+            this.events.renderingFinished(options);
+        } catch (e) {
+            this.events.renderingFailed(options, String(e));
+            console.error("[Sankey]", e);
+        }
+    }
+
+    /** Filas por bloques (window 30000): pide el siguiente mientras Power BI diga que hay más (metadata.segment). */
+    private streamSegments(options: VisualUpdateOptions, dv: DataView): boolean {
+        const op = (options as any).operationKind;
+        if (op !== 1 && op !== 2) { this.lastFetchCount = 0; this.fetchRounds = 0; }
+        this.truncatedAt = 0;
+        if (!(dv.metadata as any)?.segment) return false;
+        const loaded = dv.categorical?.categories?.[0]?.values?.length ?? 0;
+        if (loaded > this.lastFetchCount && this.fetchRounds < MAX_FETCH_ROUNDS) {
+            this.lastFetchCount = loaded;
+            this.fetchRounds++;
+            if (this.host.fetchMoreData(true)) return true;
+        }
+        this.truncatedAt = loaded;
+        return false;
+    }
+
+    // ── Pro: qué se pide y qué se dibuja ──────────────────────────────────────
+
+    private isEditing(): boolean {
+        const vm = (this.lastOptions as any)?.viewMode;
+        return typeof vm === "number" && vm !== 0;
+    }
+
+    /** Vista previa: sin licencia, editando y con la licencia ya leída. En lectura, siempre el resultado gratuito. */
+    private isPreview(): boolean {
+        return !this.isPro && this.isEditing() && this.licenseResolved && !this.licenseEnvUnsupported;
+    }
+
+    private get proActive(): boolean { return this.isPro || this.isPreview(); }
+
+    private roleBound(role: string): boolean {
+        return !!this.lastDv?.metadata?.columns?.some(c => c.roles?.[role]);
+    }
+
+    /**
+     * Funciones de pago que el informe está pidiendo. Hito 0: solo los estilos de la colección. Comparison, Node group y
+     * Small multiples aún no existen: no se anuncian como Pro hasta que se dibujen (una ruta de compra a nada es rechazo).
+     */
+    private attemptedPro(): ProFeature[] {
+        const out: ProFeature[] = [];
+        if (PRO_STYLES.indexOf(this.s.template) >= 0) out.push({ id: "style", label: this.t("Feat_style", "style templates") });
+        return out;
+    }
+
+    /** Ajustes que se dibujan: sin Pro activo, cada función de pago vuelve a su valor gratuito. */
+    private effective(): Settings {
+        if (this.proActive) return this.s;
+        let s = { ...this.s };
+        if (PRO_STYLES.indexOf(s.template) >= 0) {
+            const objs = this.lastDv?.metadata?.objects || {};
+            const raw = readSettings({ ...objs, style: { ...(objs["style"] || {}), template: "report" } });
+            s = { ...raw, template: "report" };
+        }
+        return s;
+    }
+
+    private look(): StyleTokens | null { return this.curLook; }
+    private computeLook(): StyleTokens | null {
+        const t = this.effective().template;
+        return !this.hc().on && PRO_STYLES.indexOf(t) >= 0 ? STYLE_TOKENS[t] : null;
+    }
+    private pageBg(): string {
+        const hc = this.hc();
+        if (hc.on) return hc.bg;
+        const lk = this.look();
+        if (lk) return lk.bg;
+        return hexToRgb(this.s.background || "") ? this.s.background : "#FFFFFF";
+    }
+    private inkMain(): string {
+        const hc = this.hc();
+        if (hc.on) return hc.fg;
+        const p: any = this.host.colorPalette;
+        return readableInk(this.effective().labelColor || this.look()?.text || p?.foreground?.value || "#252423", this.pageBg());
+    }
+    private inkDim(): string {
+        const hc = this.hc();
+        if (hc.on) return hc.fg;
+        const p: any = this.host.colorPalette;
+        return this.look()?.axis ?? p?.foregroundNeutralSecondary?.value ?? "#605E5C";
+    }
+
+    // ── Datos ─────────────────────────────────────────────────────────────────
+
+    private num(v: any): number | null {
+        if (v === null || v === undefined || v === "") return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+    }
+
+    /**
+     * Texto de un valor de categoría. Fechas en HORA LOCAL (nunca toISOString) con el formato de la columna o, sin
+     * formato, mes y año si es día 1.
+     */
+    private label(col: DataViewCategoryColumn, v: unknown): string {
+        if (v === null || v === undefined || v === "") return this.t("UI_Blank", "(Blank)");
+        if (v instanceof Date) {
+            const f = col.source.format;
+            if (f) { try { return formatterFor(this.host, f).format(v); } catch { /* sigue */ } }
+            try {
+                if (v.getDate() === 1 && v.getHours() === 0) return new Intl.DateTimeFormat(this.culture, { month: "short", year: "numeric" }).format(v);
+                return new Intl.DateTimeFormat(this.culture, { year: "numeric", month: "2-digit", day: "2-digit" }).format(v);
+            } catch { return v.toDateString(); }
+        }
+        if (typeof v === "number" && col.source.format) {
+            try { return formatterFor(this.host, col.source.format).format(v); } catch { /* sigue */ }
+        }
+        return String(v);
+    }
+
+    private rowFormat(col: { objects?: powerbi.DataViewObjects[] } | undefined, i: number): string | undefined {
+        const f = (col?.objects?.[i] as any)?.general?.formatString;
+        return typeof f === "string" && f ? f : undefined;
+    }
+
+    /** Color de la regla fx (nodes.fill / flows.fill) en la fila i: según el host llega en la columna de valor o de categoría. */
+    private ruleOf(cols: { objects?: powerbi.DataViewObjects[] }[], obj: string, i: number): string | null {
+        for (const c of cols) {
+            const col = (c?.objects?.[i] as any)?.[obj]?.fill?.solid?.color;
+            if (typeof col === "string" && col) return col;
+        }
+        return null;
+    }
+
+    private keyOf(id: any): string {
+        const k = id?.getKey?.();
+        if (typeof k === "string") return k;
+        const sel = id?.getSelector?.();
+        return sel ? JSON.stringify(sel) : "#" + (++this.keySeq);
+    }
+
+    /** Construye el modelo, los colores y las identidades. hasData = false → pantalla de inicio o pista. */
+    private readData(): void {
+        const dv = this.lastDv;
+        this.model = null; this.items.clear(); this.idToItems.clear(); this.colors.clear(); this.linkColors.clear(); this.nodeFmt.clear();
+        this.hasData = false; this.emptyReason = ""; this.colNames = []; this.rowVal = [];
+        const cat = dv?.categorical;
+        const cats = cat?.categories || [];
+        const vcols: DataViewValueColumn[] = cat?.values ? Array.from(cat.values) : [];
+        const byRole = (r: string) => cats.filter(c => c.source.roles?.[r]);
+        const srcCol = byRole("source")[0], tgtCol = byRole("target")[0];
+        const stageCols = byRole("stages");
+        const conceptCol = byRole("concept")[0];
+        const migr = byRole("entity").length + byRole("period").length + byRole("state").length;
+        const valCol = vcols.find(c => c.source.roles?.["values"]);
+        this.tipCols = vcols.filter(c => c.source.roles?.["tooltips"]);
+        const anyGroup = !!(srcCol || tgtCol || stageCols.length || conceptCol || migr);
+        if (!anyGroup && !valCol) { this.emptyReason = "landing"; return; }
+        // Modo por roles, sin interruptor (SPEC §1). Combinación incompleta → pista, nunca error.
+        if (srcCol || tgtCol) {
+            if (!srcCol) { this.emptyReason = "needSource"; return; }
+            if (!tgtCol) { this.emptyReason = "needTarget"; return; }
+            this.mode = "pairs";
+        } else if (stageCols.length) {
+            if (stageCols.length < 2) { this.emptyReason = "needStages"; return; }
+            this.mode = "stages";
+        } else if (conceptCol) {
+            this.mode = "balance";
+        } else if (migr) { this.emptyReason = "migration"; return; }
+        else { this.emptyReason = "needFields"; return; }
+        if (!valCol) { this.emptyReason = "needValue"; return; }
+
+        const s = this.effective();
+        const n = (srcCol || stageCols[0] || conceptCol).values.length;
+        this.measureName = valCol.source.displayName;
+        this.valueFormat = valCol.source.format || undefined;
+        const vals = valCol.values as unknown[];
+        const hls = (valCol.highlights as unknown[]) || null;
+        for (let i = 0; i < n; i++) this.rowVal.push(this.num(vals[i]) ?? 0);
+        const blank = this.t("UI_Blank", "(Blank)");
+        const lab = (c: DataViewCategoryColumn, i: number) => this.label(c, c.values[i]);
+        const model = buildModel({
+            mode: this.mode, n,
+            value: i => this.num(vals[i]),
+            highlight: hls ? (i => this.num(hls[i])) : null,
+            src: srcCol ? (i => lab(srcCol, i)) : undefined,
+            tgt: tgtCol ? (i => lab(tgtCol, i)) : undefined,
+            stage: stageCols.length ? ((c, i) => { const v = stageCols[c].values[i]; return v === null || v === undefined || v === "" ? null : lab(stageCols[c], i); }) : undefined,
+            stageCount: stageCols.length, blankStage: s.blankStage, blankLabel: blank,
+            concept: conceptCol ? (i => lab(conceptCol, i)) : undefined,
+            costsPositive: s.costsAs === "positive",
+            labels: {
+                total: String(s.totalLabel || "").trim() || this.t("UI_TotalIncome", "Total income"),
+                totalLoss: String(s.totalLabel || "").trim() || this.t("UI_Total", "Total"),
+                result: String(s.resultLabel || "").trim() || this.t("UI_Result", "Result"),
+                loss: String(s.lossLabel || "").trim() || this.t("UI_Loss", "Loss"),
+            },
+        });
+        this.model = model;
+        if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
+        else if (this.mode === "balance") this.colNames = [this.t("UI_Income", "Income"), "", this.t("UI_CostsResult", "Costs and result")];
+        else this.colNames = [srcCol.source.displayName, tgtCol.source.displayName];
+
+        // ── Identidades por columna de nodo (SPEC §1): el mismo nombre en dos etapas son dos nodos ──
+        const allCats = cats;
+        const idOf = (cols: DataViewCategoryColumn[], row: number) => {
+            let b = this.host.createSelectionIdBuilder();
+            for (const c of cols) b = b.withCategory(c, row);
+            return b.createSelectionId();
+        };
+        const nodeCols = (nd: MNode): [DataViewCategoryColumn, number][] => {
+            if (this.mode === "pairs") {
+                const out: [DataViewCategoryColumn, number][] = [];
+                if (nd.srcRows.length) out.push([srcCol, nd.srcRows[0]]);
+                if (nd.tgtRows.length) out.push([tgtCol, nd.tgtRows[0]]);
+                return out;
+            }
+            if (this.mode === "stages") return nd.rows.length ? [[stageCols[nd.stage], nd.rows[0]]] : [];
+            return nd.rows.length && (nd.kind === "income" || nd.kind === "cost") ? [[conceptCol, nd.rows[0]]] : [];
+        };
+        const nodeSelector = new Map<string, any>();
+        for (const nd of model.nodes) {
+            const ids = nodeCols(nd).map(([c, r]) => idOf([c], r));
+            if (ids.length) nodeSelector.set(nd.key, (ids[0] as any).getSelector?.());
+            this.addItem("n:" + nd.key, ids, { node: nd });
+            this.nodeFmt.set(nd.key, this.fmtOfRows(valCol, nd.rows));
+        }
+        for (const l of model.links) {
+            let ids: ISelectionId[] = [];
+            if (this.mode === "pairs" && l.rows.length) ids = [idOf([srcCol, tgtCol], l.rows[0])];
+            else if (this.mode === "stages" && l.rows.length) {
+                // Un id por par de valores (la cinta junta muchas filas con el mismo par): withCategory de sus dos etapas.
+                ids = [idOf([stageCols[l.sStage], stageCols[l.tStage]], l.rows[0])];
+            } else if (this.mode === "balance") {
+                const nd = model.byKey.get(l.s).kind === "income" ? model.byKey.get(l.s) : model.byKey.get(l.t);
+                if (nd.kind === "income" || nd.kind === "cost") ids = this.items.get("n:" + nd.key)?.ids.slice() ?? [];
+            }
+            this.addItem("l:" + l.key, ids, { link: l });
+        }
+
+        // ── Colores: override por nodo > regla fx > color fijo > signo (balance) > hash del nombre sobre la paleta ──
+        const look = this.computeLook();
+        const hc = this.hc();
+        this.themePal = [];
+        if (!look && s.template !== "classic") {
+            for (let k = 0; k < THEME_SLOTS; k++) this.themePal.push(this.host.colorPalette.getColor("tcsk-slot-" + k).value);
+        }
+        const palColor = (name: string) => {
+            const h = hashName(name);
+            if (look) return styleSeriesColor(look.series, h % (look.series.length * 2));
+            if (s.template === "classic") return CLASSIC[h % CLASSIC.length];
+            return this.themePal[h % this.themePal.length] || CLASSIC[h % CLASSIC.length];
+        };
+        const kindColor = (nd: MNode): string | null => {
+            switch (nd.kind) {
+                case "income": case "total": return s.incomeColor;
+                case "cost": return s.costColor;
+                case "result": return s.profitColor;
+                case "loss": return s.lossColor;
+            }
+            return null;
+        };
+        for (const nd of model.nodes) {
+            let c: string | null = null;
+            for (const [col, r] of nodeCols(nd)) {
+                const own = (col.objects?.[r]?.["nodes"]?.["nodeColor"] as any)?.solid?.color;
+                if (own) { c = own; break; }
+            }
+            if (!c && nd.rows.length) c = this.ruleOf([valCol, ...allCats], "nodes", nd.rows[0]);
+            if (!c && s.nodeFill) c = s.nodeFill;
+            if (!c) c = kindColor(nd) || palColor(nd.name);
+            this.colors.set(nd.key, hc.on ? hc.fg : c);
+        }
+        const neutral = look?.grid ?? "#B3B0AD";
+        for (const l of model.links) {
+            let c: string | null = l.rows.length ? this.ruleOf([valCol, ...allCats], "flows", l.rows[0]) : null;
+            if (!c && s.flowFill) c = s.flowFill;
+            if (!c) {
+                const by = s.flowColorBy;
+                const sn = model.byKey.get(l.s), tn = model.byKey.get(l.t);
+                if (by === "neutral") c = neutral;
+                else if (by === "target") c = this.colors.get(tn.key);
+                else if (by === "auto" && this.mode === "balance") c = tn.kind === "total" ? this.colors.get(sn.key) : this.colors.get(tn.key);
+                else c = this.colors.get(sn.key);
+            }
+            this.linkColors.set(l.key, hc.on ? hc.fg : c);
+        }
+        this.nodeSelector = nodeSelector;
+        this.hasData = model.nodes.length > 0 && model.links.length > 0;
+        if (!this.hasData) this.emptyReason = "nodata";
+    }
+
+    private addItem(key: string, ids: ISelectionId[], extra: { node?: MNode; link?: MLink }): void {
+        this.items.set(key, { key, ids, ...extra });
+        for (const id of ids) {
+            const k = this.keyOf(id);
+            const list = this.idToItems.get(k);
+            if (list) { if (list.indexOf(key) < 0) list.push(key); } else this.idToItems.set(k, [key]);
+        }
+    }
+
+    /** Formato de un agregado: el dinámico si todas sus filas traen el mismo; si no, el de la columna. */
+    private fmtOfRows(col: DataViewValueColumn, rows: number[]): string | undefined {
+        let f: string | undefined | null = null;
+        for (const r of rows) {
+            const x = this.rowFormat(col, r) ?? this.valueFormat;
+            if (f === null) f = x; else if (f !== x) return this.valueFormat;
+        }
+        return f ?? this.valueFormat;
+    }
+
+    // ── Números ───────────────────────────────────────────────────────────────
+
+    private static isPct(fmt: string | undefined): boolean {
+        return !!fmt && /%/.test(fmt.replace(/"[^"]*"|\\./g, ""));
+    }
+    private static defaultFmt(v: number): string {
+        return Math.abs(v) >= 100 ? "#,0" : "#,0.##";
+    }
+    /** Valor completo (tooltip, lector de pantalla). */
+    private fmtFull(v: number, fmt: string | undefined): string {
+        if (v === null || v === undefined || !isFinite(v)) return this.t("UI_Blank", "(Blank)");
+        try { return formatterFor(this.host, fmt || Visual.defaultFmt(v)).format(v); } catch { return String(v); }
+    }
+    /** Valor corto para etiquetas: formato de la medida + host.locale, con Display units (Auto: tres cifras significativas). */
+    private fmtShort(v: number, fmt: string | undefined): string {
+        if (v === null || v === undefined || !isFinite(v)) return "";
+        const units = this.s.labelUnits;
+        const f = fmt || this.valueFormat || Visual.defaultFmt(v);
+        const fixed: Record<string, number> = { thousands: 1e3, millions: 1e6, billions: 1e9 };
+        try {
+            if (Visual.isPct(f) || units === "none") return formatterFor(this.host, f).format(v);
+            if (fixed[units]) return formatterFor(this.host, f, fixed[units], { precision: 1 }).format(v);
+            const a = Math.abs(v);
+            if (a < 1000) return formatterFor(this.host, f).format(v);
+            const unit = a >= 1e12 ? 1e12 : a >= 1e9 ? 1e9 : a >= 1e6 ? 1e6 : 1e3;
+            const precision = Math.max(0, Math.min(2, 3 - (Math.floor(Math.log10(Math.max(a / unit, 1))) + 1)));
+            return formatterFor(this.host, f, a, { precision }).format(v);
+        } catch { return formatterFor(this.host, undefined).format(v); }
+    }
+    private pct(v: number, d = 0): string {
+        return formatPercent(this.host, v, clamp(Math.round(d), 0, 3));
+    }
+
+    // ── Texto: medida y tamaño ────────────────────────────────────────────────
+
+    /** Tamaño de letra en px: el del panel (pt → px) por la escala del visual, nunca bajo 8 px ni el mínimo de Accesibilidad. */
+    private fz(pt: number): number {
+        const minPx = Math.max(8, ptToPx(clamp(this.s.minTextSize, 5, 24)));
+        return Math.max(minPx, ptToPx(clamp(pt, 5, 60)) * this.sc);
+    }
+    /** Cadena de fuente: si la elegida no trae familia genérica, se le añade la de la colección (nunca el Times del SVG). */
+    private fam(raw: unknown): string {
+        const v = typeof raw === "string" ? raw : "";
+        const lk = this.look();
+        if (lk?.font && (!v || v === FONT_STACK)) return lk.font;
+        const f = fontStack(v);
+        return /(^|,)\s*(serif|sans-serif|monospace|cursive|fantasy|system-ui)\s*$/i.test(f) ? f : f + ", " + FONT_STACK;
+    }
+    /** Ancho real de un texto (canvas measureText): las etiquetas se colocan midiendo, no estimando. */
+    private tw(txt: string, px: number, family: string = FONT_STACK, bold = false): number {
+        const ctx = this.measureCtx;
+        if (!ctx) return txt.length * px * (bold ? 0.6 : 0.55);
+        // tipografia: px (px ya viene convertido de pt con fz())
+        ctx.font = (bold ? "600 " : "400 ") + px + "px " + family;
+        return ctx.measureText(txt).width;
+    }
+
+    // ── Dibujo ────────────────────────────────────────────────────────────────
+
+    private clearSvg(): void {
+        while (this.svg.firstChild) this.svg.removeChild(this.svg.firstChild);
+    }
+
+    private el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent: Element): SVGElementTagNameMap[K] {
+        const e = document.createElementNS(SVG, tag) as SVGElementTagNameMap[K];
+        for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+        parent.appendChild(e);
+        return e;
+    }
+
+    /** Alto contraste: el del sistema (colores del tema de Windows) o forzado desde Accesibilidad. */
+    private hc(): HC {
+        const p: any = this.host.colorPalette;
+        const sys = !!p?.isHighContrast;
+        if (sys) return { on: true, fg: p?.foreground?.value || "#000000", bg: p?.background?.value || "#FFFFFF", sel: p?.foregroundSelected?.value || p?.foreground?.value || "#000000" };
+        if (this.s.hcMode === "on") return { on: true, fg: "#000000", bg: "#FFFFFF", sel: "#1F4E80" };
+        return { on: false, fg: "#000000", bg: "#FFFFFF", sel: "#000000" };
+    }
+
+    /** Dibuja con el último dataView. Lo usan update() y el repintado tras resolver la licencia (sin eventos). */
+    private draw(): void {
+        if (this.destroyed || !this.lastOptions) return;
+        const vp = this.lastOptions.viewport;
+        const hc = this.hc();
+        this.curLook = this.hasData ? this.computeLook() : null;
+        const look = this.curLook;
+        this.root.style.background = hc.on ? hc.bg : (look ? (look.grad ?? look.bg) : (this.s.background || "transparent"));
+        this.root.style.fontFamily = look?.font ?? FONT_STACK;
+        // Texto que escala con el visual (norma 20-11): por encima de ~760×440, el tamaño elegido.
+        this.sc = clamp(Math.min(vp.width / 760, vp.height / 440), 0.6, 1);
+        // Tres umbrales (SPEC §5): en pequeño se quitan textos, nunca nodos ni flujos.
+        this.tier = vp.width < 420 || vp.height < 260 ? "s" : (vp.width >= 900 && vp.height >= 500 ? "l" : "m");
+        this.subSelectable(this.root, "background", this.t("Obj_background", "Background"), powerbi.visuals.SubSelectionStylesType.Shape);
+        this.guideEl.style.display = "none";
+        this.hoverKey = null;
+        this.renderStamp();
+        if (!this.hasData) {
+            this.clearSvg(); this.noteEl.style.display = "none";
+            renderProWatermark(this.watermarkEl, null);
+            this.landing(vp.width, vp.height);
+            this.warnings();
+            return;
+        }
+        this.landingEl.style.display = "none";
+        this.svg.style.display = "";
+        const s = this.effective();
+        const notes = this.statusItems();
+        const noteH = notes.length && s.statusShow ? Math.ceil(this.fz(TEXT_DEFAULTS.note) + 6) : 0;
+        this.render(s, vp.width, Math.max(60, vp.height - noteH));
+        this.setNote(notes.concat(this.drawNotes));
+        this.renderWatermark(vp.width, vp.height);
+        this.renderGuide();
+        this.warnings();
+        this.notifyProFeatureBlocked();
+        this.paint();
+    }
+
+    private renderStamp(): void {
+        const stamp: string = TEST_STAMP;
+        this.stampEl.style.display = stamp ? "block" : "none";
+        this.stampEl.textContent = stamp ? "[" + stamp + "]" : "";
+    }
+
+    /** Total de cada columna (solo nodos reales): base del «% de la etapa» y de las cabeceras. */
+    private colTotals(): number[] {
+        const m = this.model;
+        const tot = new Array(m.ncol).fill(0);
+        for (const nd of m.nodes) tot[nd.col] += nd.size;
+        return tot;
+    }
+
+    private nodeLines(nd: MNode, colTot: number[], content: string): [string, string] {
+        const fmt = this.nodeFmt.get(nd.key);
+        const v = this.fmtShort(nd.size, fmt);
+        const share = colTot[nd.col] > 0 ? nd.size / colTot[nd.col] : 0;
+        if (content === "name") return [nd.name, ""];
+        if (content === "value") return [nd.name, v];
+        return [nd.name, v + " · " + this.pct(share)];
+    }
+
+    private render(s: Settings, W: number, H: number): void {
+        this.clearSvg();
+        this.drawNotes = [];
+        this.svg.setAttribute("width", String(W));
+        this.svg.setAttribute("height", String(H));
+        const m = this.model;
+        const hc = this.hc();
+        const tier = this.tier;
+        const lab = this.fz(s.labelFontSize);
+        const fam = this.fam(s.labelFontFamily);
+        const lineH = Math.ceil(lab * 1.25);
+        const colTot = this.colTotals();
+        const ink = this.inkMain(), dim = this.inkDim();
+        const last = m.ncol - 1;
+
+        // ── Cabeceras de etapa (oculta en pequeño): nombre · total; a página completa, + % sobre la primera etapa ──
+        const headOn = s.headers && tier !== "s" && this.colNames.some(x => !!x);
+        let top = 3;
+        if (headOn) top += lineH + 6;
+        let bottom = 3;
+
+        // ── Etiquetas de nodo: se miden antes para reservar los márgenes (primera etapa a la izquierda, última a la derecha) ──
+        const twoLines = tier !== "s" && s.labelContent !== "name";
+        const labelW = (nd: MNode) => {
+            const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
+            return Math.max(this.tw(a, lab, fam, true), twoLines && b ? this.tw(b, lab, fam, false) : 0);
+        };
+        const cap = W * (tier === "s" ? 0.3 : 0.26);
+        let left = 4, right = 4;
+        if (s.labels) {
+            const lw = m.nodes.filter(nd => nd.col === 0 && last > 0).map(labelW).filter(w => w + 8 <= cap);
+            const rw = m.nodes.filter(nd => nd.col === last).map(labelW).filter(w => w + 8 <= cap);
+            if (lw.length) left += Math.max(...lw) + 6;
+            if (rw.length) right += Math.max(...rw) + 6;
+        }
+        const nodeW = s.nodeWidth > 0 ? clamp(s.nodeWidth, 2, 40) : (tier === "s" ? 7 : tier === "m" ? 12 : 14);
+        const gap = s.nodeGap > 0 ? clamp(s.nodeGap, 1, 60) : (tier === "s" ? 4 : tier === "m" ? 10 : 14);
+        const area: Rect = { x: left, y: top, w: Math.max(20, W - left - right), h: Math.max(20, H - top - bottom) };
+        const lay = layout(
+            m.nodes.map(nd => ({ key: nd.key, col: nd.col, size: nd.size, first: nd.first, name: nd.name })),
+            m.links.map(l => ({ key: l.key, s: l.s, t: l.t, value: l.value, back: l.back, self: l.self })),
+            area, { order: s.nodeOrder, nodeW, gap, lanePad: 4 });
+        this.lay = lay;
+
+        // ── Cintas ──
+        const flowsG = this.el("g", { class: "tcsk-flows" }, this.svg);
+        this.subSelectable(flowsG, "flows", this.t("Obj_flows", "Flows"), powerbi.visuals.SubSelectionStylesType.Shape);
+        const op = clamp(s.flowOpacity, 5, 100) / 100;
+        const curv = clamp(s.flowCurv, 0, 100) / 100 * 0.5 + 0.05;
+        const hlOn = m.hasHl;
+        const arrows = s.arrows;
+        const geomBy = new Map(lay.links.map(g => [g.key, g] as [string, typeof lay.links[0]]));
+        for (const l of m.links) {
+            const g = geomBy.get(l.key);
+            if (!g) continue;
+            const color = this.linkColors.get(l.key);
+            const grp = this.el("g", { "data-item": "l:" + l.key, class: "tcsk-flow" }, flowsG);
+            const baseOp = hc.on ? 0.25 : (hlOn ? op * 0.4 : op);
+            if (g.back) {
+                const bp = backPath(g.back, g.th);
+                this.el("path", { d: bp.d, fill: "none", stroke: color, "stroke-width": Math.max(0.5, bp.w).toFixed(2), "stroke-opacity": baseOp, "data-op": baseOp, class: "tcsk-rib" }, grp);
+                if (hlOn && l.hl > 0) {
+                    const hp = backPath(g.back, g.th, l.hl / l.value);
+                    this.el("path", { d: hp.d, fill: "none", stroke: color, "stroke-width": Math.max(0.5, hp.w).toFixed(2), "stroke-opacity": Math.min(1, op * 1.6), "pointer-events": "none" }, grp);
+                }
+                if (arrows !== "off") this.arrow(grp, g.back.x1, g.back.y1 + g.th / 2, g.th, hc.on ? hc.fg : dim);
+            } else {
+                const d = ribbonPath(g.stops, g.th, curv);
+                this.el("path", { d, fill: color, "fill-opacity": baseOp, "data-op": baseOp, class: "tcsk-rib",
+                    stroke: hc.on ? hc.fg : "none", "stroke-width": hc.on ? 1 : 0 }, grp);
+                if (hlOn && l.hl > 0) {
+                    this.el("path", { d: ribbonPath(g.stops, g.th, curv, Math.min(1, l.hl / l.value)), fill: color, "fill-opacity": Math.min(1, op * 1.6), "pointer-events": "none" }, grp);
+                }
+                if (arrows === "always") {
+                    const st = g.stops[g.stops.length - 1];
+                    this.arrow(grp, st.x, st.y + g.th / 2, g.th, hc.on ? hc.fg : dim);
+                }
+            }
+            this.wireItem(grp, "l:" + l.key);
+        }
+
+        // ── Nodos ──
+        const nodesG = this.el("g", { class: "tcsk-nodes" }, this.svg);
+        this.subSelectable(nodesG, "nodes", this.t("Obj_nodes", "Nodes"), powerbi.visuals.SubSelectionStylesType.Shape);
+        const rx = s.nodeShape === "capsule" ? nodeW / 2 : s.nodeShape === "rounded" ? Math.min(4, nodeW / 2) : 1;
+        const byCol: LNode[][] = Array.from({ length: m.ncol }, () => []);
+        lay.nodes.forEach(n => { if (!n.dummy) byCol[n.col].push(n); });
+        byCol.forEach(list => list.sort((a, b) => a.y - b.y));
+        byCol.forEach((list, ci) => list.forEach((ln, ri) => {
+            const nd = m.byKey.get(ln.key);
+            const color = this.colors.get(nd.key);
+            const g = this.el("g", { "data-item": "n:" + nd.key, "data-ci": ci, "data-ri": ri, role: "option", tabindex: "-1", class: "tcsk-node" }, nodesG);
+            const h = Math.max(ln.h, 0.5);
+            this.el("rect", { x: ln.x.toFixed(2), y: ln.y.toFixed(2), width: ln.w.toFixed(2), height: h.toFixed(2), rx: Math.min(rx, h / 2).toFixed(2),
+                fill: color, "fill-opacity": hlOn ? 0.35 : 1, class: "tcsk-hit", stroke: hc.on ? hc.bg : "none", "stroke-width": hc.on ? 1 : 0 }, g);
+            if (hlOn) {
+                const hv = Math.max(nd.hlIn, nd.hlOut, nd.hlThru);
+                const hh = nd.size > 0 ? ln.h * Math.min(1, hv / nd.size) : 0;
+                if (hh > 0) this.el("rect", { x: ln.x.toFixed(2), y: ln.y.toFixed(2), width: ln.w.toFixed(2), height: hh.toFixed(2), rx: Math.min(rx, hh / 2).toFixed(2), fill: color, "pointer-events": "none" }, g);
+            }
+            // Hit area mínima para nodos muy finos (clic y hover posibles sin engordar el dibujo).
+            if (ln.h < 6) this.el("rect", { x: ln.x.toFixed(2), y: (ln.y + ln.h / 2 - 3).toFixed(2), width: ln.w.toFixed(2), height: 6, fill: "transparent" }, g);
+            const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
+            g.setAttribute("aria-label", a + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (b && s.labelContent === "all" ? ", " + b.split(" · ")[1] : ""));
+            this.wireItem(g, "n:" + nd.key);
+        }));
+
+        // ── Etiquetas de nodo: dos líneas fuera del nodo; nunca «…» (si no cabe, se quita la segunda línea y después la etiqueta) ──
+        const labG = this.el("g", { class: "tcsk-labels", "pointer-events": "none" }, this.svg);
+        this.subSelectable(labG, "labels", this.t("Obj_labels", "Labels"), powerbi.visuals.SubSelectionStylesType.Text);
+        if (s.labels) {
+            const colSpan = m.ncol > 1 ? (lay.colX[1] - lay.colX[0]) - nodeW : W;
+            byCol.forEach((list, ci) => {
+                // En pequeño, solo la primera y la última etapa.
+                if (tier === "s" && ci !== 0 && ci !== last) return;
+                const side = ci === 0 && last > 0 ? "left" : "right";
+                const room = side === "left" ? left - 8 : ci === last ? right - 8 : colSpan - 10;
+                let prevBottom = -Infinity;
+                list.forEach((ln, ri) => {
+                    const nd = m.byKey.get(ln.key);
+                    const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
+                    const nextTop = ri + 1 < list.length ? list[ri + 1].y : Infinity;
+                    const prevEnd = ri > 0 ? list[ri - 1].y + list[ri - 1].h : -Infinity;
+                    // Hueco vertical del nodo: su alto más la mitad del hueco con cada vecino.
+                    const slotTop = Math.max(area.y - 2, ri > 0 ? (prevEnd + ln.y) / 2 : area.y - 2, prevBottom);
+                    const slotBot = Math.min(H, ri + 1 < list.length ? (ln.y + ln.h + nextTop) / 2 : H);
+                    const slot = slotBot - slotTop;
+                    const wa = this.tw(a, lab, fam, true), wb = b ? this.tw(b, lab, fam, false) : 0;
+                    if (wa > room) return;
+                    if (tier === "s" && ln.h < lineH * 0.8) return;
+                    let lines = 0;
+                    if (twoLines && b && wb <= room && slot >= lineH * 2) lines = 2;
+                    else if (slot >= lineH) lines = 1;
+                    if (!lines) return;
+                    const cyN = ln.y + ln.h / 2;
+                    let y0 = cyN - (lines * lineH) / 2;
+                    y0 = Math.max(slotTop, Math.min(y0, slotBot - lines * lineH));
+                    const x = side === "left" ? ln.x - 5 : ln.x + ln.w + 5;
+                    const anchor = side === "left" ? "end" : "start";
+                    const t1 = this.el("text", { x: x.toFixed(1), y: (y0 + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
+                        "font-weight": 600, fill: ink }, labG);
+                    t1.textContent = a;
+                    if (lines === 2) {
+                        const t2 = this.el("text", { x: x.toFixed(1), y: (y0 + lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
+                            "font-weight": s.labelBold ? 600 : 400, fill: dim }, labG);
+                        t2.textContent = b;
+                    }
+                    prevBottom = y0 + lines * lineH;
+                });
+            });
+        }
+
+        // ── Etiquetas de flujo: regla de cabida (cabe en el grosor y en el hueco entre columnas, sin pisarse); nunca «…» ──
+        if (s.flowLabels && tier !== "s") {
+            const fG = this.el("g", { class: "tcsk-flowlabels", "pointer-events": "none" }, this.svg);
+            const total = colTot[0] || 1;
+            const placed: Rect[] = [];
+            const fl = Math.max(this.fz(s.labelFontSize) * 0.92, Math.max(8, ptToPx(clamp(s.minTextSize, 5, 24))));
+            const cands = m.links.filter(l => !l.back && !l.self).sort((a, b) => b.value - a.value);
+            for (const l of cands) {
+                if (tier === "m" && l.value / total < 0.08) continue;
+                const g = geomBy.get(l.key);
+                if (!g || g.stops.length < 2 || g.th < fl * 1.1) continue;
+                const a = g.stops[0], b = g.stops[1];
+                const sn = m.byKey.get(l.s);
+                const v = this.fmtShort(l.value, this.fmtOfRowsCached(l));
+                const txt = s.flowContent === "both" && sn.outV > 0 ? v + " · " + this.pct(l.value / sn.outV) : v;
+                const w = this.tw(txt, fl, fam, false);
+                if (w + 8 > b.x - a.x) continue;
+                const cx = (a.x + b.x) / 2, cyL = (a.y + b.y) / 2 + g.th / 2;
+                const r: Rect = { x: cx - w / 2 - 2, y: cyL - fl * 0.6, w: w + 4, h: fl * 1.2 };
+                if (placed.some(p => p.x < r.x + r.w && r.x < p.x + p.w && p.y < r.y + r.h && r.y < p.y + p.h)) continue;
+                placed.push(r);
+                const t = this.el("text", { x: cx.toFixed(1), y: (cyL + fl * 0.35).toFixed(1), "text-anchor": "middle", "font-size": fl, "font-family": fam,
+                    fill: ink, stroke: this.pageBg(), "stroke-width": 2.5, "stroke-opacity": 0.75, "paint-order": "stroke", class: "tcsk-flowlabel" }, fG);
+                t.textContent = txt;
+            }
+        }
+
+        // ── Cabeceras ──
+        if (headOn) {
+            const hG = this.el("g", { class: "tcsk-headers" }, this.svg);
+            const hf = lab;
+            const totals = this.mode !== "pairs";
+            const items: { ci: number; txtFull: string; txtShort: string; x: number; anchor: string }[] = [];
+            for (let ci = 0; ci < m.ncol; ci++) {
+                const name = this.mode === "pairs" ? (ci === 0 ? this.colNames[0] : ci === last ? this.colNames[1] : "") : (this.colNames[ci] || "");
+                if (!name) continue;
+                let full = name;
+                if (totals && colTot[ci] > 0) {
+                    full += " · " + this.fmtShort(colTot[ci], this.valueFormat);
+                    if (tier === "l" && this.mode === "stages" && ci > 0 && colTot[0] > 0 && Math.abs(colTot[ci] - colTot[0]) > 1e-9 * colTot[0])
+                        full += " · " + this.pct(colTot[ci] / colTot[0]);
+                }
+                const x = ci === 0 && last > 0 ? lay.colX[ci] + nodeW : ci === last && last > 0 ? lay.colX[ci] : lay.colX[ci] + nodeW / 2;
+                items.push({ ci, txtFull: full, txtShort: name, x, anchor: ci === 0 && last > 0 ? "end" : ci === last && last > 0 ? "start" : "middle" });
+            }
+            const boxes = (useFull: boolean) => items.map(it => {
+                const w = this.tw(useFull ? it.txtFull : it.txtShort, hf, fam, true);
+                const x0 = it.anchor === "end" ? it.x - w : it.anchor === "start" ? it.x : it.x - w / 2;
+                return { x0, x1: x0 + w };
+            });
+            const fits = (bx: { x0: number; x1: number }[]) => bx.every((b, i) => b.x0 >= 0 && b.x1 <= W && (i === 0 || b.x0 > bx[i - 1].x1 + 8));
+            const useFull = fits(boxes(true)) ? true : fits(boxes(false)) ? false : null;
+            if (useFull !== null) {
+                for (const it of items) {
+                    const t = this.el("text", { x: it.x.toFixed(1), y: (3 + hf).toFixed(1), "text-anchor": it.anchor, "font-size": hf, "font-family": fam, "font-weight": 600,
+                        fill: dim, "data-head": it.ci, class: "tcsk-head" }, hG);
+                    t.textContent = useFull ? it.txtFull : it.txtShort;
+                    t.addEventListener("click", (e) => {
+                        if (this.formatMode) return;
+                        e.stopPropagation();
+                        const keys = m.nodes.filter(nd => nd.col === it.ci).map(nd => "n:" + nd.key);
+                        this.selectKeys(keys, e.ctrlKey || e.metaKey);
+                    });
+                }
+            }
+        }
+    }
+
+    private fmtOfRowsCached(l: MLink): string | undefined {
+        const valCol = Array.from(this.lastDv?.categorical?.values || []).find(c => c.source.roles?.["values"]);
+        if (!valCol) return this.valueFormat;
+        return this.fmtOfRows(valCol, l.rows);
+    }
+
+    /** Flecha (NET09): muesca en la entrada del destino. */
+    private arrow(g: SVGGElement, x: number, y: number, th: number, color: string): void {
+        const a = clamp(th * 0.45, 3, 7);
+        this.el("path", { d: `M${(x - a * 1.4).toFixed(2)},${(y - a).toFixed(2)} L${x.toFixed(2)},${y.toFixed(2)} L${(x - a * 1.4).toFixed(2)},${(y + a).toFixed(2)} Z`,
+            fill: color, "fill-opacity": 0.85, "pointer-events": "none", class: "tcsk-arrow" }, g);
+    }
+
+    // ── Línea de estado ───────────────────────────────────────────────────────
+
+    /**
+     * Lo que el diagrama no puede decir por sí solo (SPEC §2): filas leídas, ceros, negativos excluidos, descuadres,
+     * conceptos con los dos signos y la línea de cuadre del balance. Sin números dentro de frases: «Etiqueta: 12».
+     */
+    private statusItems(): string[] {
+        const msgs: string[] = [];
+        const m = this.model;
+        if (!m) return msgs;
+        const st = m.stats;
+        const f = (v: number) => this.fmtShort(v, this.valueFormat);
+        if (this.truncatedAt) msgs.push(this.t("UI_RowsRead", "Rows read (Power BI has more):") + " " + this.fmtFull(this.truncatedAt, "#,0"));
+        if (st.zeros) msgs.push(this.t("UI_Zeros", "Zeros not drawn:") + " " + st.zeros);
+        if (st.negN) msgs.push(this.t("UI_NegExcluded", "Negatives excluded:") + " " + st.negN + " (" + f(st.negSum) + ")");
+        if (st.imbalanced) msgs.push(this.t("UI_Imbalanced", "Nodes where inflow ≠ outflow:") + " " + st.imbalanced);
+        if (st.loose) msgs.push(this.t("UI_Loose", "Rows with a single stage (no flow):") + " " + st.loose);
+        if (st.bothSign.length) {
+            const b = st.bothSign.slice(0, 2).map(x => x.name + " (+" + f(x.pos) + " / " + f(x.neg) + ")").join(", ");
+            msgs.push(this.t("UI_BothSigns", "Concepts with both signs, not netted:") + " " + b + (st.bothSign.length > 2 ? " +" + (st.bothSign.length - 2) : ""));
+        }
+        if (m.balance && this.s.statusEquation) {
+            const b = m.balance;
+            msgs.push(this.t("UI_Income", "Income") + " " + f(b.income) + " − " + this.t("UI_Costs", "Costs") + " " + f(b.costs) + " = " +
+                (b.loss ? this.t("UI_Loss", "Loss") + " " + f(-b.result) : this.t("UI_Result", "Result") + " " + f(b.result)));
+        }
+        if (this.localKeys) msgs.push(this.t("UI_LocalSel", "Too many rows to filter other visuals, selection shown here only:") + " " + this.localRows);
+        const wanted = this.attemptedPro();
+        if (!this.proActive && wanted.length && !this.isEditing())
+            msgs.push(this.t("UI_ReadingFree", "Pro features not applied in reading view:") + " " + wanted.map(w => w.label).join(", "));
+        if (this.isEditing() && !this.formatMode) {
+            const later = [["nodeGroup", "Role_nodeGroup", "Node group (Pro)"], ["comparison", "Role_comparison", "Comparison (Pro)"],
+                ["panel", "Role_panel", "Small multiples (Pro)"], ["conceptGroup", "Role_conceptGroup", "Concept group (Pro)"]]
+                .filter(([r]) => this.roleBound(r)).map(([, k, fb]) => this.t(k, fb));
+            if (later.length) msgs.push(this.t("UI_NotYet", "Not used yet in this version:") + " " + later.join(", "));
+        }
+        return msgs;
+    }
+
+    private setNote(msgs: string[]): void {
+        const show = msgs.length > 0 && this.s.statusShow;
+        this.noteEl.style.display = show ? "block" : "none";
+        if (!show) return;
+        const full = msgs.join(" · ");
+        // En pequeño, solo el icono «i» con el texto completo en el título y para el lector de pantalla.
+        this.noteEl.textContent = this.tier === "s" ? "ⓘ" : full;
+        this.noteEl.title = msgs.join("\n");
+        this.noteEl.setAttribute("aria-label", full);
+        this.noteEl.style.pointerEvents = this.tier === "s" ? "auto" : "none";
+        this.noteEl.style.fontSize = this.fz(TEXT_DEFAULTS.note) + "px"; // tipografia: px (fz devuelve px desde pt)
+        const hc = this.hc();
+        this.noteEl.style.color = hc.on ? hc.fg : this.inkDim();
+    }
+
+    /** Marca "Pro preview" común a la cartera: solo editando y sin licencia. */
+    private renderWatermark(W: number, H: number): void {
+        const wanted = this.isPreview() ? this.attemptedPro() : [];
+        const hc = this.hc();
+        renderProWatermark(this.watermarkEl, wanted.length ? {
+            width: W, height: H, title: this.t("UI_ProPreview", "Pro preview"), features: wanted.map(x => x.label),
+            highContrast: hc.on ? { foreground: hc.fg, background: hc.bg } : null,
+        } : null);
+    }
+
+    /** Icono de aviso de la cabecera: filas que Power BI no ha entregado. */
+    private warnings(): void {
+        const host: any = this.host;
+        if (typeof host.displayWarningIcon !== "function") return;
+        if (this.truncatedAt) {
+            host.displayWarningIcon(this.t("UI_WarnTitle", "Sankey diagram"),
+                this.t("UI_WarnRows", "Power BI sent only part of the rows: the diagram reflects the rows received."));
+        } else if (typeof host.hideWarningIcon === "function") host.hideWarningIcon();
+    }
+
+    // ── Interacción ───────────────────────────────────────────────────────────
+
+    private wireItem(g: SVGGElement, key: string): void {
+        g.addEventListener("click", (e) => {
+            if (this.formatMode) return;
+            e.stopPropagation();
+            this.keyboardNav = false;
+            this.selectKeys([key], e.ctrlKey || e.metaKey);
+        });
+        g.addEventListener("contextmenu", (e) => {
+            e.preventDefault(); e.stopPropagation();
+            if (!this.canInteract) return;
+            this.selectionManager.showContextMenu(this.menuId(this.items.get(key)), { x: e.clientX, y: e.clientY });
+        });
+        g.addEventListener("mousemove", (e) => this.showTooltip(key, e.clientX, e.clientY));
+        g.addEventListener("mouseenter", () => this.setHover(key));
+        g.addEventListener("mouseleave", () => { this.host.tooltipService.hide({ immediately: false, isTouchEvent: false }); this.setHover(null); });
+        if (key.startsWith("n:")) {
+            g.addEventListener("focus", () => {
+                const r = g.getBoundingClientRect();
+                this.showTooltip(key, r.left + r.width / 2, r.top);
+                this.setHover(key);
+                this.liveEl.textContent = this.liveText(key);
+            });
+            g.addEventListener("blur", () => { this.host.tooltipService.hide({ immediately: true, isTouchEvent: false }); this.setHover(null); });
+            g.addEventListener("keydown", (e: KeyboardEvent) => this.onKey(e, g, key));
+        }
+    }
+
+    /** Región viva: «Channel → Online, 1,2 M, 44 % of Channel». */
+    private liveText(key: string): string {
+        const it = this.items.get(key);
+        const nd = it?.node;
+        if (!nd) return "";
+        const colName = this.colNames[this.mode === "pairs" ? (nd.col === 0 ? 0 : 1) : nd.col] || "";
+        const tot = this.colTotals()[nd.col];
+        const share = tot > 0 ? this.pct(nd.size / tot) : "";
+        return (colName ? colName + " → " : "") + nd.name + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (share ? ", " + share + (colName ? " " + this.t("UI_Of", "of") + " " + colName : "") : "");
+    }
+
+    /** Teclado: una parada de Tab; ↑/↓ nodos en la etapa, ←/→ entre etapas; Enter selecciona, Ctrl+Enter suma, Shift+F10 menú. */
+    private onKey(e: KeyboardEvent, g: SVGGElement, key: string): void {
+        this.keyboardNav = true;
+        const ci = Number(g.getAttribute("data-ci")), ri = Number(g.getAttribute("data-ri"));
+        const all = Array.from(this.svg.querySelectorAll<SVGGElement>("g.tcsk-node"));
+        const go = (target: SVGGElement | undefined) => {
+            if (!target) return;
+            all.forEach(x => x.setAttribute("tabindex", x === target ? "0" : "-1"));
+            this.focusKey = target.getAttribute("data-item") || "";
+            target.focus();
+        };
+        const colOf = (c: number) => all.filter(x => Number(x.getAttribute("data-ci")) === c);
+        const cols = Array.from(new Set(all.map(x => Number(x.getAttribute("data-ci"))))).sort((a, b) => a - b);
+        let handled = true;
+        switch (e.key) {
+            case "ArrowRight": case "ArrowLeft": {
+                const k = cols.indexOf(ci) + (e.key === "ArrowRight" ? 1 : -1);
+                const target = colOf(cols[(k + cols.length) % cols.length]);
+                go(target[Math.min(ri, target.length - 1)]);
+                break;
+            }
+            case "ArrowUp": case "ArrowDown": {
+                const here = colOf(ci);
+                const k = ri + (e.key === "ArrowDown" ? 1 : -1);
+                go(here[(k + here.length) % here.length]);
+                break;
+            }
+            case "Home": go(all[0]); break;
+            case "End": go(all[all.length - 1]); break;
+            case "Enter": case " ": this.selectKeys([key], e.ctrlKey || e.metaKey); break;
+            case "Escape": if (this.canInteract) { this.localKeys = null; this.selectionManager.clear().then(() => this.paint()); } break;
+            case "F10": case "ContextMenu": {
+                if (e.key === "F10" && !e.shiftKey) { handled = false; break; }
+                const r = g.getBoundingClientRect();
+                if (this.canInteract) this.selectionManager.showContextMenu(this.menuId(this.items.get(key)), { x: r.left + r.width / 2, y: r.top });
+                break;
+            }
+            default: handled = false;
+        }
+        if (handled) { e.preventDefault(); e.stopPropagation(); }
+    }
+
+    /** Items seleccionados: la selección local (por encima del tope), la de Power BI o la de un marcador. */
+    private selectedItems(): Set<string> {
+        if (this.localKeys) return new Set(this.localKeys);
+        const own = this.selectionManager.getSelectionIds() as ISelectionId[];
+        const sel = own.length ? own : this.restoredIds;
+        const out = new Set<string>();
+        for (const id of sel) {
+            const ks = this.idToItems.get(this.keyOf(id));
+            if (ks) { ks.forEach(k => out.add(k)); continue; }
+            // Un marcador puede devolver la identidad con otra forma que la del clic: equals/includes en ambos sentidos.
+            const igual = (x: any) => !!(x?.equals?.(id) || (id as any)?.equals?.(x));
+            this.items.forEach(it => { if (it.ids.some(igual)) out.add(it.key); });
+        }
+        return out;
+    }
+
+    /** Menú contextual: un item con varias identidades no se reduce a la primera; se abre sin dato. */
+    private menuId(it: Item | undefined): ISelectionId {
+        return it && it.ids.length === 1 ? it.ids[0] : ({} as ISelectionId);
+    }
+
+    /** Selección con TODAS las identidades de cada item. La lista se calcula aquí y se pasa entera (no alterna). */
+    private selectKeys(keys: string[], add: boolean): void {
+        if (!this.canInteract || !keys.length) return;
+        const actual = this.selectedItems();
+        this.restoredIds = [];
+        let next: Set<string>;
+        if (add) {
+            next = new Set(actual);
+            const todos = keys.every(k => actual.has(k));
+            keys.forEach(k => todos ? next.delete(k) : next.add(k));
+        } else {
+            const mismo = actual.size === keys.length && keys.every(k => actual.has(k));
+            next = mismo ? new Set() : new Set(keys);
+        }
+        const ids: ISelectionId[] = [];
+        const seen = new Set<string>();
+        next.forEach(k => this.items.get(k)?.ids.forEach(id => { const kk = this.keyOf(id); if (!seen.has(kk)) { seen.add(kk); ids.push(id); } }));
+        const noIds = next.size > 0 && !ids.length;
+        if (ids.length > MAX_IDS || noIds) {
+            // Por encima del tope (o nodos sintéticos sin fila: Total, Result, Loss) no se llama a select(): solo dentro del visual.
+            this.localKeys = next;
+            this.localRows = ids.length;
+            this.selectionManager.clear().then(() => { if (ids.length > MAX_IDS) this.setNote(this.statusItems().concat(this.drawNotes)); this.paint(); });
+            return;
+        }
+        const hadLocal = !!this.localKeys;
+        this.localKeys = null;
+        if (!ids.length) this.selectionManager.clear().then(() => this.paint());
+        else this.selectionManager.select(ids, false).then(() => this.paint());
+        if (hadLocal) this.setNote(this.statusItems().concat(this.drawNotes));
+    }
+
+    private showTooltip(key: string, x: number, y: number): void {
+        const it = this.items.get(key);
+        const m = this.model;
+        if (!it || !m) return;
+        const items: powerbi.extensibility.VisualTooltipDataItem[] = [];
+        const tipsFor = (rows: number[]) => {
+            // Las medidas de tooltip no son aditivas: solo si el item es una sola fila.
+            if (rows.length !== 1) return;
+            const i = rows[0];
+            for (const tc of this.tipCols) {
+                const raw = tc.values[i];
+                const nv = this.num(raw);
+                items.push({ displayName: tc.source.displayName, value: nv !== null ? this.fmtFull(nv, this.rowFormat(tc, i) ?? (tc.source.format || undefined)) : (raw === null || raw === undefined ? "" : String(raw)) });
+            }
+        };
+        if (it.node) {
+            const nd = it.node;
+            const f = (v: number) => this.fmtFull(v, this.nodeFmt.get(nd.key));
+            const colName = this.mode === "pairs" ? "" : this.colNames[nd.col];
+            items.push({ displayName: colName || this.t("UI_Node", "Node"), value: nd.name, color: this.colors.get(nd.key) } as any);
+            items.push({ displayName: this.measureName, value: f(nd.size) });
+            const tot = this.colTotals()[nd.col];
+            if (tot > 0) items.push({ displayName: this.t("UI_ShareStage", "% of stage"), value: this.pct(nd.size / tot, 1) });
+            if (nd.inV > 0 && nd.outV > 0) {
+                items.push({ displayName: this.t("UI_Inflow", "Inflow"), value: f(nd.inV) });
+                items.push({ displayName: this.t("UI_Outflow", "Outflow"), value: f(nd.outV) });
+                if (nd.inV - nd.outV > 1e-9 * nd.inV) items.push({ displayName: this.t("UI_NoOutflow", "No outflow"), value: f(nd.inV - nd.outV) });
+                else if (nd.outV - nd.inV > 1e-9 * nd.outV) items.push({ displayName: this.t("UI_NoInflow", "No inflow"), value: f(nd.outV - nd.inV) });
+            } else if (nd.thru > Math.max(nd.inV, nd.outV) && this.mode === "stages") {
+                items.push({ displayName: nd.inV > 0 ? this.t("UI_NoOutflow", "No outflow") : this.t("UI_NoInflow", "No inflow"), value: f(nd.thru - Math.max(nd.inV, nd.outV)) });
+            }
+            // A→A cuenta una vez (fallo #65 del de Microsoft).
+            const self = m.links.find(l => l.self && l.s === nd.key);
+            if (self) items.push({ displayName: this.t("UI_Loop", "Loop (counted once)"), value: f(self.value) });
+            if (nd.kind === "result" && m.balance) {
+                const b = m.balance, g = (v: number) => this.fmtFull(v, this.valueFormat);
+                items.push({ displayName: this.t("UI_Formula", "Formula"), value: this.t("UI_Income", "Income") + " " + g(b.income) + " − " + this.t("UI_Costs", "Costs") + " " + g(b.costs) });
+            }
+            if (m.hasHl) items.push({ displayName: this.t("UI_Highlighted", "Highlighted"), value: f(Math.max(nd.hlIn, nd.hlOut, nd.hlThru)) });
+            tipsFor(nd.rows);
+        } else if (it.link) {
+            const l = it.link;
+            const sn = m.byKey.get(l.s), tn = m.byKey.get(l.t);
+            const fmt = this.fmtOfRowsCached(l);
+            const f = (v: number) => this.fmtFull(v, fmt);
+            items.push({ displayName: this.t("UI_Flow", "Flow"), value: sn.name + " → " + tn.name, color: this.linkColors.get(l.key) } as any);
+            items.push({ displayName: this.measureName, value: f(l.value) });
+            if (sn.outV > 0) items.push({ displayName: this.t("UI_ShareSource", "% of source"), value: this.pct(l.value / sn.outV, 1) });
+            if (tn.inV > 0) items.push({ displayName: this.t("UI_ShareTarget", "% of target"), value: this.pct(l.value / tn.inV, 1) });
+            if (l.back) items.push({ displayName: this.t("UI_Return", "Return"), value: this.t("UI_ReturnWhy", "closes a cycle") });
+            if (m.hasHl && l.hl !== null) items.push({ displayName: this.t("UI_Highlighted", "Highlighted"), value: f(l.hl) });
+            tipsFor(l.rows);
+        }
+        this.host.tooltipService.show({ dataItems: items, identities: it.ids.length <= MAX_IDS ? it.ids : [], coordinates: [x, y], isTouchEvent: false });
+    }
+
+    /**
+     * Rastreo al pasar el ratón (SPEC §2, §6). Etapas: cada fila es un recorrido, así que se resalta la PARTE de cada cinta
+     * que pasa por el nodo o la cinta (franja con grosor exacto). Pares y balance: solo la conexión directa, nunca
+     * «x llega a C». Sin redibujar el diagrama ni emitir eventos: una capa encima y atributos.
+     */
+    private setHover(key: string | null): void {
+        if (this.hoverKey === key) return;
+        this.hoverKey = key;
+        this.svg.querySelectorAll(".tcsk-trace").forEach(e => e.parentNode.removeChild(e));
+        const m = this.model, lay = this.lay;
+        if (!m || !lay || !key || this.formatMode) { this.paint(); return; }
+        const it = this.items.get(key);
+        if (!it) { this.paint(); return; }
+        const s = this.effective();
+        const op = clamp(s.flowOpacity, 5, 100) / 100;
+        const curv = clamp(s.flowCurv, 0, 100) / 100 * 0.5 + 0.05;
+        const part = new Map<string, number>();
+        const nodesOn = new Set<string>();
+        if (this.mode === "stages") {
+            const rows = new Set(it.node ? it.node.rows : it.link.rows);
+            for (const l of m.links) {
+                let v = 0;
+                for (const r of l.rows) if (rows.has(r)) v += this.rowVal[r] > 0 ? this.rowVal[r] : 0;
+                if (v > 0) { part.set(l.key, Math.min(1, v / l.value)); nodesOn.add(l.s); nodesOn.add(l.t); }
+            }
+            if (it.node) nodesOn.add(it.node.key);
+        } else {
+            for (const l of m.links) {
+                const on = it.node ? (l.s === it.node.key || l.t === it.node.key) : l.key === it.link.key;
+                if (on) { part.set(l.key, 1); nodesOn.add(l.s); nodesOn.add(l.t); }
+            }
+            if (it.node) nodesOn.add(it.node.key);
+        }
+        // Resto al 15 %, recorrido al 80 % (SPEC §3).
+        this.svg.querySelectorAll<SVGGElement>("g.tcsk-flow").forEach(g => {
+            const rib = g.querySelector<SVGPathElement>(".tcsk-rib");
+            if (!rib) return;
+            const attr = rib.getAttribute("fill") === "none" ? "stroke-opacity" : "fill-opacity";
+            rib.setAttribute(attr, String(Math.min(op, 0.15)));
+        });
+        this.svg.querySelectorAll<SVGGElement>("g.tcsk-node").forEach(g => g.setAttribute("opacity", nodesOn.has((g.getAttribute("data-item") || "").slice(2)) ? "1" : "0.35"));
+        const flowsG = this.svg.querySelector(".tcsk-flows");
+        const geomBy = new Map(lay.links.map(g => [g.key, g] as [string, typeof lay.links[0]]));
+        part.forEach((frac, lk) => {
+            const g = geomBy.get(lk);
+            if (!g || !flowsG) return;
+            const color = this.linkColors.get(lk);
+            if (g.back) {
+                const bp = backPath(g.back, g.th, frac);
+                this.el("path", { d: bp.d, fill: "none", stroke: color, "stroke-width": Math.max(0.5, bp.w).toFixed(2), "stroke-opacity": 0.8, "pointer-events": "none", class: "tcsk-trace" }, flowsG);
+            } else {
+                this.el("path", { d: ribbonPath(g.stops, g.th, curv, frac), fill: color, "fill-opacity": Math.max(op, 0.8), "pointer-events": "none", class: "tcsk-trace" }, flowsG);
+            }
+        });
+    }
+
+    /**
+     * Repintado ligero de la selección (clic, marcador, teclado): solo atributos, sin rehacer el SVG y sin eventos de
+     * render. Nunca this.update().
+     */
+    private paint(): void {
+        const sysHc = !!(this.host.colorPalette as any)?.isHighContrast;
+        this.root.style.setProperty("--tcsk-focus", sysHc ? this.hc().sel : (this.s.a11yFocusColor || "#1F4E80"));
+        this.root.style.setProperty("--tcsk-focus-w", clamp(this.s.a11yFocusWidth, 1, 6) + "px");
+        if (!this.hasData || this.hoverKey) return;
+        const sel = this.selectedItems();
+        const has = sel.size > 0;
+        const selNodes = new Set<string>();
+        sel.forEach(k => { if (k.startsWith("n:")) selNodes.add(k.slice(2)); });
+        this.svg.querySelectorAll<SVGGElement>("g.tcsk-node").forEach(g => {
+            const k = g.getAttribute("data-item") || "";
+            const on = !has || sel.has(k);
+            g.setAttribute("opacity", on ? "1" : "0.3");
+            g.setAttribute("aria-selected", has && on ? "true" : "false");
+        });
+        this.svg.querySelectorAll<SVGGElement>("g.tcsk-flow").forEach(g => {
+            const k = g.getAttribute("data-item") || "";
+            const it = this.items.get(k);
+            const on = !has || sel.has(k) || (it?.link && (selNodes.has(it.link.s) || selNodes.has(it.link.t)));
+            const rib = g.querySelector<SVGPathElement>(".tcsk-rib");
+            if (!rib) return;
+            const base = Number(rib.getAttribute("data-op") || "0.38");
+            const attr = rib.getAttribute("fill") === "none" ? "stroke-opacity" : "fill-opacity";
+            rib.setAttribute(attr, String(on ? base : base * 0.3));
+            g.setAttribute("opacity", on ? "1" : "0.6");
+        });
+        const all = this.svg.querySelectorAll<SVGGElement>("g.tcsk-node");
+        if (all.length && !this.svg.querySelector("g.tcsk-node[tabindex='0']")) {
+            const f = Array.from(all).find(g => g.getAttribute("data-item") === this.focusKey) || all[0];
+            f.setAttribute("tabindex", "0");
+        }
+        if (this.keyboardNav) this.svg.querySelector<SVGGElement>("g.tcsk-node[tabindex='0']")?.focus();
+        const m = this.model;
+        this.svg.setAttribute("aria-label", this.t("UI_AriaChart", "Sankey diagram") + ": " + (m?.nodes.length ?? 0) + " " +
+            this.t("UI_AriaNodes", "nodes") + ", " + (m?.links.length ?? 0) + " " + this.t("UI_AriaFlows", "flows"));
+    }
+
+    // ── Pantalla de inicio y estados vacíos ───────────────────────────────────
+
+    /** Silueta gris de tres etapas (estado vacío, SPEC §3). */
+    private silhouette(w: number, h: number, hc: HC): SVGSVGElement {
+        const svg = document.createElementNS(SVG, "svg") as SVGSVGElement;
+        svg.setAttribute("width", String(w)); svg.setAttribute("height", String(h)); svg.setAttribute("aria-hidden", "true");
+        svg.setAttribute("viewBox", "0 0 120 60");
+        const col = hc.on ? hc.fg : "#C8C6C4";
+        const nodes: [number, number, number][] = [[2, 4, 22], [2, 30, 26], [56, 2, 30], [56, 36, 20], [110, 6, 18], [110, 28, 14], [110, 46, 10]];
+        const rib = (x0: number, y0: number, x1: number, y1: number, th: number) => {
+            const mx = (x0 + x1) / 2;
+            this.el("path", { d: `M${x0},${y0} C${mx},${y0} ${mx},${y1} ${x1},${y1} L${x1},${y1 + th} C${mx},${y1 + th} ${mx},${y0 + th} ${x0},${y0 + th} Z`, fill: col, "fill-opacity": hc.on ? 0.3 : 0.45 }, svg);
+        };
+        rib(8, 4, 56, 2, 14); rib(8, 18, 56, 36, 8); rib(8, 30, 56, 16, 16); rib(8, 46, 56, 44, 10);
+        rib(62, 2, 110, 6, 18); rib(62, 20, 110, 28, 12); rib(62, 36, 110, 40, 10); rib(62, 46, 110, 46, 10);
+        for (const [x, y, hh] of nodes) this.el("rect", { x, y, width: 6, height: hh, rx: 1, fill: col }, svg);
+        return svg;
+    }
+
+    /** Qué es, los cuatro caminos de datos, la pista de lo que falta, ayuda y qué añade el Pro. Tres tamaños. */
+    private landing(w: number, h: number): void {
+        this.svg.style.display = "none";
+        const el = this.landingEl;
+        while (el.firstChild) el.removeChild(el.firstChild);
+        const size = (w >= 600 && h >= 340) ? "l" : (w >= 360 && h >= 220) ? "m" : "s";
+        el.className = "tcsk-landing tcsk-landing-" + size;
+        el.style.display = "flex";
+        const hc = this.hc();
+        const fg = hc.on ? hc.fg : "";
+        const mk = (tag: string, cls?: string, text?: string): HTMLElement => {
+            const n = document.createElement(tag);
+            if (cls) n.className = cls;
+            if (text !== undefined) n.textContent = text;
+            if (fg) n.style.color = fg;
+            return n;
+        };
+        const T = (k: string, d: string) => this.t(k, d);
+        const box = mk("div", "tcsk-l-box");
+        el.appendChild(box);
+        const head = mk("div", "tcsk-l-head");
+        const img = document.createElement("img");
+        img.src = LANDING_ICON; img.alt = ""; img.className = "tcsk-l-icon";
+        head.appendChild(img);
+        const titles = mk("div");
+        titles.appendChild(mk("div", "tcsk-l-title", "Sankey Diagram by TCViz"));
+        if (size !== "s") titles.appendChild(mk("div", "tcsk-l-tag", size === "l"
+            ? T("Landing_Tagline", "How much goes from where to where, and does it add up? Proportional, stable, and an income statement from concept + amount.")
+            : T("Landing_TaglineShort", "How much goes from where to where.")));
+        head.appendChild(titles);
+        box.appendChild(head);
+        // Pista: qué falta para dibujar (combinación incompleta → pista, nunca error).
+        const hints: Record<string, [string, string]> = {
+            needSource: ["Landing_NeedSource", "Add a field to Source as well: pairs mode needs Source and Target."],
+            needTarget: ["Landing_NeedTarget", "Add a field to Target as well: pairs mode needs Source and Target."],
+            needStages: ["Landing_NeedStages", "Add a second field to Stages: one column per field."],
+            needValue: ["Landing_NeedValue", "Add a measure to Value."],
+            needFields: ["Landing_NeedFields", "Add the node fields: Source and Target, Stages, or Concept."],
+            migration: ["Landing_Migration", "Entity + Period + State: migration mode arrives in a later version of this visual."],
+            nodata: ["UI_NoData", "No positive values to draw with the current filters."],
+        };
+        const hint = hints[this.emptyReason];
+        if (hint) {
+            const p = mk("p", "tcsk-l-do tcsk-l-hint", T(hint[0], hint[1]));
+            box.appendChild(p);
+            if (this.emptyReason === "nodata" && this.model) {
+                const st = this.model.stats;
+                const parts: string[] = [];
+                if (st.zeros) parts.push(T("UI_Zeros", "Zeros not drawn:") + " " + st.zeros);
+                if (st.negN) parts.push(T("UI_NegExcluded", "Negatives excluded:") + " " + st.negN);
+                if (parts.length) box.appendChild(mk("p", "tcsk-l-do", parts.join(" · ")));
+            }
+        }
+        const link = (txt: string, url: string, cls: string): HTMLElement => {
+            const a = mk("a", cls) as HTMLAnchorElement;
+            a.href = url; a.tabIndex = 0; a.textContent = txt;
+            if (hc.on) { a.style.background = "transparent"; a.style.borderColor = fg; }
+            const open = (e: Event) => { e.preventDefault(); e.stopPropagation(); this.host.launchUrl(url); };
+            a.addEventListener("click", open);
+            a.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") open(e); });
+            return a;
+        };
+        const links: [string, string, string][] = [[T("Landing_Guide", "Setup guide"), T("Landing_GuideSub", "support page"), URL_GUIDE]];
+        if (URL_PRODUCT) links.push([T("Landing_Product", "Product page"), "tcviz.com", URL_PRODUCT]);
+        if (URL_VIDEO) links.push([T("Landing_Video", "Video"), "YouTube", URL_VIDEO]);
+        // Los cuatro caminos de datos (SPEC §3).
+        const R = (k: string, fb: string) => T("Role_" + k, fb);
+        const paths: [string, string][] = [
+            [R("source", "Source") + " + " + R("target", "Target") + " + " + R("values", "Value"), T("Landing_P1", "a flow table: from, to, how much")],
+            [R("stages", "Stages") + " + " + R("values", "Value"), T("Landing_P2", "two to ten fields: channel → region → product")],
+            [R("concept", "Concept") + " + " + T("Landing_Amount", "Amount"), T("Landing_P3", "an income statement from signed amounts")],
+            [R("entity", "Entity") + " + " + R("period", "Period") + " + " + R("state", "State"), T("Landing_P4", "migration between states (later version)")],
+        ];
+        if (size === "s") {
+            const row = mk("div", "tcsk-l-inline");
+            row.appendChild(link(links[0][0], links[0][2], "tcsk-l-a"));
+            if (!hint) box.appendChild(mk("p", "tcsk-l-do", paths[0][0] + " · " + paths[1][0]));
+            box.appendChild(row);
+            return;
+        }
+        const L = size === "l";
+        const list = mk("ol", "tcsk-l-steps");
+        paths.forEach(([well, why], k) => {
+            const li = mk("li");
+            const num = mk("b", "tcsk-l-n", String(k + 1));
+            if (hc.on) { num.style.background = fg; num.style.color = hc.bg; }
+            li.appendChild(num);
+            const sp = mk("span");
+            sp.appendChild(mk("strong", "tcsk-l-well", well));
+            if (L) sp.appendChild(document.createTextNode(" · " + why));
+            li.appendChild(sp);
+            list.appendChild(li);
+        });
+        if (L) {
+            const cols = mk("div", "tcsk-l-cols");
+            const c1 = mk("div");
+            c1.appendChild(mk("div", "tcsk-l-lbl", T("Landing_Start", "Four ways to start")));
+            c1.appendChild(list);
+            const c2 = mk("div");
+            c2.appendChild(this.silhouette(200, 100, hc));
+            const lk = mk("div", "tcsk-l-links");
+            for (const [txt, sub, url] of links) {
+                const a = link(txt, url, "tcsk-l-card");
+                a.appendChild(mk("small", "tcsk-l-sub", sub));
+                lk.appendChild(a);
+            }
+            c2.appendChild(lk);
+            cols.appendChild(c1); cols.appendChild(c2);
+            box.appendChild(cols);
+        } else {
+            box.appendChild(list);
+            const row = mk("div", "tcsk-l-inline");
+            for (const l of links) row.appendChild(link(l[0], l[2], "tcsk-l-a"));
+            box.appendChild(row);
+        }
+        if (!this.isPro && L) {
+            const pro = mk("div", "tcsk-l-pro");
+            const chip = mk("span", "tcsk-l-chip", "Pro");
+            if (hc.on) { chip.style.background = "transparent"; chip.style.border = "1px solid " + fg; }
+            pro.appendChild(chip);
+            pro.appendChild(mk("span", undefined, T("Landing_ProSankey", "The six collection styles. Coming next: budget or prior period comparison, subtotals and small multiples.")));
+            box.appendChild(pro);
+        }
+    }
+
+    // ── Asistente de configuración ────────────────────────────────────────────
+
+    /**
+     * Panel flotante mientras se edita: qué camino de datos está puesto y elegir estilo. persistProperties sale de un
+     * clic, nunca del callback de selección ni de update().
+     */
+    private renderGuide(): void {
+        const el = this.guideEl;
+        while (el.firstChild) el.removeChild(el.firstChild);
+        const vp = this.lastOptions?.viewport;
+        if (!this.isEditing() || this.formatMode || !this.s.guide || !this.canInteract || !vp || vp.width < 380 || vp.height < 260) return;
+        const hc = this.hc().on;
+        const azul = hc ? "#FFFF00" : "#2B6CB0";
+        const fg = hc ? "#FFFFFF" : "#252423";
+        const muted = hc ? "#FFFFFF" : "#605E5C";
+        el.style.display = "block";
+        el.style.background = hc ? "#000000" : "#FFFFFF";
+        el.style.borderColor = azul;
+        el.style.color = fg;
+        el.setAttribute("role", "dialog");
+        el.setAttribute("aria-label", this.t("Guide_Title", "Setup guide"));
+        el.onclick = (e) => e.stopPropagation();
+        el.onkeydown = (e) => e.stopPropagation();
+        const terminar = () => {
+            this.guideStep = 2;
+            this.host.persistProperties({ merge: [{ objectName: "style", selector: null as any, properties: { guide: false } }] });
+        };
+        const boton = (texto: string, principal: boolean, accion: () => void) => {
+            const b = document.createElement("button");
+            b.type = "button"; b.textContent = texto;
+            b.className = principal ? "tcsk-g-btn tcsk-g-main" : "tcsk-g-btn";
+            b.style.borderColor = azul;
+            b.style.background = principal ? azul : "transparent";
+            b.style.color = principal ? (hc ? "#000000" : "#FFFFFF") : azul;
+            b.addEventListener("click", accion);
+            return b;
+        };
+        const cab = document.createElement("div"); cab.className = "tcsk-g-head";
+        const paso = document.createElement("div");
+        paso.textContent = this.t("Guide_Step", "Setup · step {0} of 3").replace("{0}", String(this.guideStep));
+        paso.style.color = azul;
+        const cerrar = document.createElement("button");
+        cerrar.type = "button"; cerrar.textContent = "✕"; cerrar.className = "tcsk-g-close";
+        cerrar.title = this.t("Guide_Close", "Close the guide");
+        cerrar.setAttribute("aria-label", cerrar.title);
+        cerrar.style.color = muted;
+        cerrar.addEventListener("click", terminar);
+        cab.appendChild(paso); cab.appendChild(cerrar);
+        el.appendChild(cab);
+        const titulo = document.createElement("div"); titulo.className = "tcsk-g-title";
+        el.appendChild(titulo);
+        const pie = document.createElement("div"); pie.className = "tcsk-g-foot";
+        if (this.guideStep !== 3) {
+            titulo.textContent = this.t("Guide_Shape", "Data shape");
+            const items: [boolean, string, string][] = [
+                [this.mode === "pairs", this.t("Guide_Pairs", "Pairs"), this.t("Guide_PairsWhy", "Source + Target: a flow table, cycles allowed")],
+                [this.mode === "stages", this.t("Role_stages", "Stages"), this.t("Guide_StagesWhy", "two to ten fields, one column each")],
+                [this.mode === "balance", this.t("Guide_Balance", "Balance"), this.t("Guide_BalanceWhy", "Concept + signed amount: income → total → costs and result")],
+            ];
+            const lista = document.createElement("div"); lista.setAttribute("role", "list");
+            for (const [hecho, nombre, porque] of items) {
+                const f = document.createElement("div"); f.setAttribute("role", "listitem"); f.className = "tcsk-g-item";
+                const marca = document.createElement("span");
+                marca.textContent = hecho ? "✓" : "○";
+                marca.setAttribute("aria-label", hecho ? this.t("Guide_Done", "active") : this.t("Guide_Todo", "not active"));
+                marca.style.color = hecho ? (hc ? "#00FF00" : "#107C10") : muted;
+                const txt = document.createElement("span");
+                const b = document.createElement("b"); b.textContent = nombre;
+                txt.appendChild(b); txt.appendChild(document.createTextNode(" — " + porque));
+                txt.style.color = hecho ? fg : muted;
+                f.appendChild(marca); f.appendChild(txt);
+                lista.appendChild(f);
+            }
+            el.appendChild(lista);
+            const nota = document.createElement("div"); nota.className = "tcsk-g-note"; nota.style.color = muted;
+            nota.textContent = this.t("Guide_Wells", "The mode follows the field wells you fill; there is no switch.");
+            el.appendChild(nota);
+            pie.appendChild(boton(this.t("Guide_Next", "Next"), true, () => { this.guideStep = 3; this.renderGuide(); }));
+        } else {
+            titulo.textContent = this.t("Guide_Style", "Pick a style");
+            const rejilla = document.createElement("div"); rejilla.className = "tcsk-g-grid";
+            for (const nombre of ["report", "classic", ...PRO_STYLES]) {
+                const chip = document.createElement("button");
+                chip.type = "button";
+                const actual = nombre === this.s.template;
+                chip.setAttribute("aria-pressed", String(actual));
+                chip.className = "tcsk-g-chip";
+                chip.style.borderColor = actual ? azul : "#C8C6C4";
+                chip.style.borderWidth = actual ? "2px" : "1px";
+                chip.appendChild(this.miniSankey(nombre, hc));
+                const etq = document.createElement("div");
+                etq.textContent = nombre === "report" ? this.t("Enum_tpl_report", "Report theme") : nombre === "classic" ? this.t("Enum_tpl_classic", "Classic")
+                    : nombre.charAt(0).toUpperCase() + nombre.slice(1) + " (Pro)";
+                chip.appendChild(etq);
+                chip.addEventListener("click", () => {
+                    this.host.persistProperties({ merge: [{ objectName: "style", selector: null as any, properties: { template: nombre } }] });
+                });
+                rejilla.appendChild(chip);
+            }
+            el.appendChild(rejilla);
+            pie.appendChild(boton(this.t("Guide_Back", "Back"), false, () => { this.guideStep = 2; this.renderGuide(); }));
+            pie.appendChild(boton(this.t("Guide_Finish", "Finish"), true, terminar));
+        }
+        el.appendChild(pie);
+    }
+
+    /** Miniatura de un estilo: tres nodos y dos cintas con su paleta y su fondo. */
+    private miniSankey(name: string, hc: boolean): SVGSVGElement {
+        const svg = document.createElementNS(SVG, "svg") as SVGSVGElement;
+        svg.setAttribute("width", "60"); svg.setAttribute("height", "44"); svg.setAttribute("aria-hidden", "true");
+        const tok = STYLE_TOKENS[name];
+        if (tok && !hc) svg.style.background = tok.grad ?? tok.bg;
+        const colors = hc ? ["#FFFFFF", "#AAAAAA", "#555555"] : tok ? tok.series.slice(0, 3) : name === "classic" ? CLASSIC.slice(0, 3)
+            : (this.themePal.length ? this.themePal.slice(0, 3) : CLASSIC.slice(0, 3));
+        const rib = (y0: number, y1: number, th: number, c: string) =>
+            this.el("path", { d: `M10,${y0} C30,${y0} 30,${y1} 50,${y1} L50,${y1 + th} C30,${y1 + th} 30,${y0 + th} 10,${y0 + th} Z`, fill: c, "fill-opacity": 0.45 }, svg);
+        rib(6, 4, 14, colors[0]); rib(20, 24, 10, colors[1]); rib(30, 14, 8, colors[2]);
+        this.el("rect", { x: 6, y: 6, width: 4, height: 32, fill: colors[0] }, svg);
+        this.el("rect", { x: 50, y: 4, width: 4, height: 18, fill: colors[1] }, svg);
+        this.el("rect", { x: 50, y: 24, width: 4, height: 10, fill: colors[2] }, svg);
+        return svg;
+    }
+
+    // ── Licencia ──────────────────────────────────────────────────────────────
+
+    /** Se pide una vez, cuando hay datos. Al llegar se repinta sin llamar a update() (eventos 1:1). */
+    private requestLicense(): void {
+        if (this.licenseRequested) return;
+        this.licenseRequested = true;
+        if (this.isPro) { this.licenseResolved = true; return; }
+        try {
+            const lm: any = (this.host as any).licenseManager;
+            if (!lm) { this.licenseEnvUnsupported = true; this.licenseResolved = true; return; }
+            lm.getAvailableServicePlans().then(
+                (r: any) => {
+                    if (r?.isLicenseUnsupportedEnv === true || r?.isLicenseInfoAvailable === false) this.licenseEnvUnsupported = true;
+                    const plans: any[] = r?.plans ?? [];
+                    // Solo Active y Warning (periodo de gracia por un problema de pago) son licencias utilizables.
+                    if (plans.some(p => isOurPaidPlan(p.spIdentifier) && (p.state === STATE_ACTIVE || p.state === STATE_WARNING))) this.isPro = true;
+                    this.licenseResolved = true;
+                    this.refreshAfterLicense();
+                },
+                () => { this.licenseEnvUnsupported = true; this.licenseResolved = true; this.refreshAfterLicense(); });
+        } catch {
+            this.licenseEnvUnsupported = true; this.licenseResolved = true;
+        }
+    }
+
+    private refreshAfterLicense(): void {
+        if (this.destroyed || !this.lastOptions) return;
+        try {
+            // Las funciones Pro cambian colores y estilo: se recalcula y se repinta, sin eventos de render.
+            this.readData();
+            this.draw();
+        } catch (e) { console.error("[Sankey]", e); }
+    }
+
+    private cancelLicenseIcon(): void {
+        if (this.licenseIconTimer !== null) { window.clearTimeout(this.licenseIconTimer); this.licenseIconTimer = null; }
+    }
+
+    private clearLicenseNotice(): void {
+        this.lastBlockedNotice = "";
+        this.cancelLicenseIcon();
+        if (!this.licenseIconShown) return;
+        this.licenseIconShown = false;
+        try { (this.host as any).licenseManager?.clearLicenseNotification?.(); } catch { /* best-effort */ }
+    }
+
+    /** Avisos de Power BI, nunca una interfaz de licencias propia: banner con la función y, ~10 s después, Upgrade. */
+    private notifyProFeatureBlocked(): void {
+        const lm: any = (this.host as any).licenseManager;
+        if (!lm) return;
+        if (this.isPro) { this.clearLicenseNotice(); return; }
+        const wanted = this.attemptedPro();
+        if (!wanted.length) { this.clearLicenseNotice(); return; }
+        if (!this.licenseResolved || this.licenseEnvUnsupported) return;
+        const signature = wanted.map(w => w.id).join("|") + "|" + JSON.stringify(this.lastDv?.metadata?.objects ?? {});
+        if (signature === this.lastBlockedNotice) return;
+        this.lastBlockedNotice = signature;
+        this.licenseIconShown = true;
+        const list = wanted.map(w => w.label).join(", ");
+        const msg = (this.isPreview()
+            ? this.t("UI_NoticePreview", "Sankey diagram: {0} — part of the Pro plan, shown here as a watermarked preview. Reading view shows the free result.")
+            : this.t("UI_NoticeBlocked", "Sankey diagram: {0} — part of the Pro plan. Get a licence to enable it.")).replace("{0}", list);
+        const show = () => {
+            try { lm.notifyFeatureBlocked?.(msg.slice(0, 500)); } catch { /* best-effort */ }
+            this.cancelLicenseIcon();
+            this.licenseIconTimer = window.setTimeout(() => {
+                this.licenseIconTimer = null;
+                if (this.destroyed || this.isPro || !this.licenseIconShown) return;
+                try { lm.notifyLicenseRequired?.(NOTIFY_GENERAL); } catch { /* best-effort */ }
+            }, 10500);
+        };
+        let cleared: any;
+        try { cleared = lm.clearLicenseNotification?.(); } catch { /* best-effort */ }
+        if (cleared && typeof cleared.then === "function") cleared.then(show, show); else show();
+    }
+
+    // ── Formato desde el lienzo (on-object) ───────────────────────────────────
+
+    private subSelectable(el: Element, objectName: string, displayName: string, type: powerbi.visuals.SubSelectionStylesType): void {
+        if (!this.formatMode) { el.classList.remove(HtmlSubSelectableClass); return; }
+        el.classList.add(HtmlSubSelectableClass);
+        el.setAttribute(SubSelectableObjectNameAttribute, objectName);
+        el.setAttribute(SubSelectableDisplayNameAttribute, displayName);
+        el.setAttribute(SubSelectableTypeAttribute, String(type));
+    }
+
+    private updateOutlines(options: VisualUpdateOptions): void {
+        if (!this.formatMode) return;
+        const subs = (options as any).subSelections as powerbi.visuals.CustomVisualSubSelection[] | undefined;
+        this.subSelectionHelper.updateOutlinesFromSubSelections(subs ?? [], true);
+    }
+
+    private getSubSelectionStyles(subs: powerbi.visuals.CustomVisualSubSelection[]): powerbi.visuals.SubSelectionStyles | undefined {
+        const name = subs[0]?.customVisualObjects[0]?.objectName;
+        const ref = (objectName: string, propertyName: string, label: string) => ({ reference: { objectName, propertyName }, label });
+        switch (name) {
+            case "nodes":
+                return { type: powerbi.visuals.SubSelectionStylesType.Shape, fill: ref("nodes", "fill", this.t("Prop_nodes_fill", "Color (fx)")) } as any;
+            case "flows":
+                return { type: powerbi.visuals.SubSelectionStylesType.Shape, fill: ref("flows", "fill", this.t("Prop_flows_fill", "Color (fx)")) } as any;
+            case "labels":
+                return { type: powerbi.visuals.SubSelectionStylesType.Text,
+                    fontFamily: ref("labels", "fontFamily", this.t("UI_Font", "Font")),
+                    fontSize: ref("labels", "fontSize", this.t("Prop_labels_fontSize", "Text size")),
+                    fontColor: ref("labels", "color", this.t("UI_TextColor", "Text color")),
+                    bold: ref("labels", "bold", this.t("Prop_labels_bold", "Bold")) } as any;
+            case "background":
+                return { type: powerbi.visuals.SubSelectionStylesType.Shape, fill: ref("background", "color", this.t("Prop_background_color", "Color")) } as any;
+        }
+        return undefined;
+    }
+
+    private getSubSelectionShortcuts(subs: powerbi.visuals.CustomVisualSubSelection[]): powerbi.visuals.VisualSubSelectionShortcuts | undefined {
+        const name = subs[0]?.customVisualObjects[0]?.objectName;
+        const id = (objectName: string, propertyName: string) => ({ objectName, propertyName });
+        const nav = (card: string, fb: string) => ({ type: powerbi.visuals.VisualShortcutType.Navigate, destinationInfo: { cardUid: "Visual-" + card + "_card" }, label: this.t("Obj_" + card, fb) });
+        const toggle = (obj: string, prop: string) => ({ type: powerbi.visuals.VisualShortcutType.Toggle, ...id(obj, prop), relatedToggledFormattingIds: [id(obj, prop)],
+            disabledLabel: this.t("UI_Hide", "Hide"), enabledLabel: this.t("UI_Show", "Show") });
+        switch (name) {
+            case "nodes":
+                return [{ type: powerbi.visuals.VisualShortcutType.Picker, ...id("order", "nodeOrder"), label: this.t("Prop_order_nodeOrder", "Node order") },
+                    { type: powerbi.visuals.VisualShortcutType.Picker, ...id("style", "template"), label: this.t("Prop_style_template", "Template") },
+                    { type: powerbi.visuals.VisualShortcutType.Divider }, nav("nodes", "Nodes")] as any;
+            case "flows":
+                return [{ type: powerbi.visuals.VisualShortcutType.Picker, ...id("flows", "colorBy"), label: this.t("Prop_flows_colorBy", "Color flows by") },
+                    { type: powerbi.visuals.VisualShortcutType.Divider }, nav("flows", "Flows")] as any;
+            case "labels": return [toggle("labels", "show"), toggle("labels", "flowLabels"), { type: powerbi.visuals.VisualShortcutType.Divider }, nav("labels", "Labels")] as any;
+            case "background":
+                return [{ type: powerbi.visuals.VisualShortcutType.Reset, relatedResetFormattingIds: [id("background", "color")] }, nav("background", "Background")] as any;
+        }
+        return undefined;
+    }
+
+    // ── Panel de formato ──────────────────────────────────────────────────────
+
+    public getFormattingModel(): powerbi.visuals.FormattingModel {
+        const s = this.s;
+        const T = (k: string, fb: string) => this.t(k, fb);
+        const d = (obj: string, prop: string) => ({ objectName: obj, propertyName: prop });
+        const name = (obj: string, prop: string, fb: string) => T(`Prop_${obj}_${prop}`, fb);
+        const num = (obj: string, prop: string, fb: string, v: number) => ({ uid: `${obj}_${prop}`, displayName: name(obj, prop, fb), control: { type: powerbi.visuals.FormattingComponent.NumUpDown, properties: { descriptor: d(obj, prop), value: v } } });
+        const tog = (obj: string, prop: string, fb: string, v: boolean) => ({ uid: `${obj}_${prop}`, displayName: name(obj, prop, fb), control: { type: powerbi.visuals.FormattingComponent.ToggleSwitch, properties: { descriptor: d(obj, prop), value: v } } });
+        const txt = (obj: string, prop: string, fb: string, v: string) => ({ uid: `${obj}_${prop}`, displayName: name(obj, prop, fb), control: { type: powerbi.visuals.FormattingComponent.TextInput, properties: { descriptor: d(obj, prop), value: v, placeholder: "" } } });
+        const col = (obj: string, prop: string, fb: string, v: string) => ({ uid: `${obj}_${prop}`, displayName: name(obj, prop, fb),
+            control: { type: powerbi.visuals.FormattingComponent.ColorPicker, properties: { descriptor: d(obj, prop), value: { value: v || "" } } } });
+        const dd = (obj: string, prop: string, fb: string, v: string, items: [string, string, string][]) => {
+            const list = items.map(([value, key, f]) => ({ value, displayName: T(key, f) }));
+            return { uid: `${obj}_${prop}`, displayName: name(obj, prop, fb),
+                control: { type: powerbi.visuals.FormattingComponent.Dropdown, properties: { descriptor: d(obj, prop), value: list.find(x => x.value === v) ?? list[0], items: list } as any } };
+        };
+        /** Fuente con el control de Power BI (FontPicker + tamaño en pt + negrita): norma de tipografía de la cartera. */
+        const font = (obj: string, family: string, size: number, bold?: boolean) => {
+            const props: any = { fontFamily: { descriptor: d(obj, "fontFamily"), value: family || FONT_STACK }, fontSize: { descriptor: d(obj, "fontSize"), value: size } };
+            if (bold !== undefined) props.bold = { descriptor: d(obj, "bold"), value: bold };
+            return { uid: `${obj}_fontFamily`, displayName: T("UI_Font", "Font"), control: { type: powerbi.visuals.FormattingComponent.FontControl, properties: props } };
+        };
+        const descOf = (sl: any) => sl.control.type === powerbi.visuals.FormattingComponent.FontControl
+            ? Object.keys(sl.control.properties).map(k => sl.control.properties[k].descriptor) : [sl.control.properties.descriptor];
+        const card = (obj: string, fb: string, slices: any[]) => ({
+            uid: `${obj}_card`, displayName: T(`Obj_${obj}`, fb), groups: [{ uid: `${obj}_g`, displayName: "", slices }],
+            revertToDefaultDescriptors: ([] as any[]).concat(...slices.map(descOf)),
+        });
+        /** fx (SPEC §3, F04): regla por fila con selector comodín; altConstantValueSelector null guarda el color FIJO a nivel general. */
+        const fx = (obj: string, fb: string, v: string) => {
+            const c: any = col(obj, "fill", fb, v);
+            c.control.properties.descriptor = { ...d(obj, "fill"), instanceKind: powerbi.VisualEnumerationInstanceKinds.ConstantOrRule,
+                selector: dataViewWildcard.createDataViewWildcardSelector(dataViewWildcard.DataViewWildcardMatchingOption.InstancesAndTotals),
+                altConstantValueSelector: null };
+            return c;
+        };
+        // Color por nodo (los primeros 40 con identidad): selector del propio nodo.
+        const selectors = this.nodeSelector;
+        const nodeColors = (this.model?.nodes || []).filter(nd => selectors.get(nd.key)).slice(0, 40).map((nd, k) => ({
+            uid: `nodes_nodeColor_${k}`, displayName: nd.name,
+            control: { type: powerbi.visuals.FormattingComponent.ColorPicker, properties: {
+                descriptor: { objectName: "nodes", propertyName: "nodeColor", selector: selectors.get(nd.key) }, value: { value: this.colors.get(nd.key) || "" } } },
+        }));
+        const tpls: [string, string, string][] = [["report", "Enum_tpl_report", "Report theme"], ["classic", "Enum_tpl_classic", "Classic"],
+            ...PRO_STYLES.map(k => [k, "Enum_tpl_" + k, k.charAt(0).toUpperCase() + k.slice(1) + " (Pro)"] as [string, string, string])];
+
+        return { cards: [
+            card("style", "Style template", [dd("style", "template", "Template", s.template, tpls), tog("style", "guide", "Setup guide", s.guide)]),
+            card("order", "Sorting", [
+                dd("order", "nodeOrder", "Node order", s.nodeOrder, [["model", "Enum_no_model", "Data model"], ["name", "Enum_no_name", "Name"], ["value", "Enum_no_value", "Value"],
+                    ["crossings", "Enum_no_crossings", "Minimize crossings (reorders when you filter)"]]),
+                dd("order", "blankStage", "Skip stages: empty stage value", s.blankStage, [["blank", "Enum_bs_blank", "Show as (Blank)"], ["skip", "Enum_bs_skip", "Skip the stage"],
+                    ["end", "Enum_bs_end", "End the path"]]),
+            ]),
+            card("nodes", "Nodes", [
+                fx("nodes", "Color (fx)", s.nodeFill),
+                ...nodeColors,
+                num("nodes", "width", "Width (0 = automatic)", s.nodeWidth),
+                num("nodes", "gap", "Space between nodes (0 = automatic)", s.nodeGap),
+                dd("nodes", "shape", "Shape", s.nodeShape, [["bar", "Enum_sh_bar", "Bar"], ["rounded", "Enum_sh_rounded", "Rounded"], ["capsule", "Enum_sh_capsule", "Capsule"]]),
+            ]),
+            card("flows", "Flows", [
+                dd("flows", "colorBy", "Color flows by", s.flowColorBy, [["auto", "Enum_cb_auto", "Auto (balance: by sign, else source)"], ["source", "Enum_cb_source", "Source"],
+                    ["target", "Enum_cb_target", "Target"], ["neutral", "Enum_cb_neutral", "Neutral"]]),
+                fx("flows", "Color (fx)", s.flowFill),
+                num("flows", "opacity", "Opacity %", s.flowOpacity),
+                num("flows", "curvature", "Curvature %", s.flowCurv),
+                dd("flows", "arrows", "Directional arrows", s.arrows, [["auto", "Enum_ar_auto", "Auto (returns and loops)"], ["always", "Enum_ar_always", "Always"], ["off", "Enum_ar_off", "Off"]]),
+            ]),
+            card("labels", "Labels", [
+                tog("labels", "show", "Node labels", s.labels),
+                dd("labels", "content", "Node label content", s.labelContent, [["all", "Enum_lc_all", "Name, value and % of stage"], ["value", "Enum_lc_value", "Name and value"],
+                    ["name", "Enum_lc_name", "Name"]]),
+                tog("labels", "flowLabels", "Flow labels", s.flowLabels),
+                dd("labels", "flowContent", "Flow label content", s.flowContent, [["value", "Enum_fc_value", "Value"], ["both", "Enum_fc_both", "Value and % of source"]]),
+                tog("labels", "headers", "Stage headers", s.headers),
+                font("labels", s.labelFontFamily, s.labelFontSize, s.labelBold),
+                col("labels", "color", "Text color (empty = automatic)", s.labelColor),
+                dd("labels", "units", "Display units", s.labelUnits, [["auto", "Enum_un_auto", "Auto"], ["none", "Enum_un_none", "None"], ["thousands", "Enum_un_thousands", "Thousands"],
+                    ["millions", "Enum_un_millions", "Millions"], ["billions", "Enum_un_billions", "Billions"]]),
+            ]),
+            card("balance", "Balance", [
+                dd("balance", "costsAs", "Costs stored as", s.costsAs, [["negative", "Enum_ca_negative", "Negative"], ["positive", "Enum_ca_positive", "Positive (expense accounts)"]]),
+                txt("balance", "totalLabel", "Total label (empty = automatic)", s.totalLabel),
+                txt("balance", "resultLabel", "Result label (empty = automatic)", s.resultLabel),
+                txt("balance", "lossLabel", "Loss label (empty = automatic)", s.lossLabel),
+                col("balance", "incomeColor", "Income color", s.incomeColor),
+                col("balance", "costColor", "Cost color", s.costColor),
+                col("balance", "profitColor", "Profit color", s.profitColor),
+                col("balance", "lossColor", "Loss color", s.lossColor),
+            ]),
+            card("status", "Status line", [
+                tog("status", "show", "Show", s.statusShow),
+                tog("status", "equation", "Balance equation", s.statusEquation),
+            ]),
+            card("accessibility", "Accessibility", [
+                dd("accessibility", "highContrast", "High contrast", s.hcMode, [["auto", "Enum_hc_auto", "Automatic (Windows setting)"], ["on", "Enum_hc_on", "On"]]),
+                col("accessibility", "focusColor", "Keyboard focus color", s.a11yFocusColor),
+                num("accessibility", "focusWidth", "Keyboard focus width", s.a11yFocusWidth),
+                num("accessibility", "minTextSize", "Minimum text size", s.minTextSize),
+            ]),
+            card("background", "Background", [col("background", "color", "Color", s.background)]),
+        ] } as any;
+    }
+}
