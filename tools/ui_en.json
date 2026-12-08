@@ -9,6 +9,7 @@
  "UI_Costs": "Costs",
  "UI_Income": "Income",
  "UI_CostsResult": "Costs and result",
+ "UI_Widened": "Flows drawn wider than their value:",
  "UI_RowsRead": "Rows read (Power BI has more):",
  "UI_Zeros": "Zeros not drawn:",
  "UI_NegExcluded": "Negatives excluded:",

@@ -198,6 +198,58 @@ async def run(b):
     half = d_pairs(); half["categorical"]["categories"] = half["categorical"]["categories"][:1]; half["metadata"]["columns"] = [half["metadata"]["columns"][0], half["metadata"]["columns"][2]]
     await scene(b, "vacio_falta_target", half, 900, 520, lic)
 
+    # ── Hito 1: orden guardado, arrastre, ancho mínimo y color por etapa ──
+    COL0 = """() => Array.from(document.querySelectorAll("g.tcsk-node[data-ci='0']")).sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y).map(g => g.getAttribute('aria-label').split(',')[0])"""
+    SAVED = "() => __persist.map(c => c.merge[0].properties.saved).filter(Boolean)"
+
+    # Custom: al entrar sin orden guardado se guarda el que se ve; arrastrar Online por encima de Horeca lo sube y lo guarda,
+    # sin selección y sin eventos de render nuevos.
+    async def arrastre(pg):
+        await pg.wait_for_timeout(600)
+        cap = await pg.evaluate(SAVED)
+        c = await pg.evaluate("""() => { const r = document.querySelector("g.tcsk-node[aria-label^='Online'] rect").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }""")
+        top = await pg.evaluate("""() => document.querySelector("g.tcsk-node[aria-label^='Horeca'] rect").getBoundingClientRect().y""")
+        await pg.evaluate("() => { window.__sel = []; }")
+        await pg.mouse.move(c[0], c[1]); await pg.mouse.down()
+        await pg.mouse.move(c[0], top - 10, steps=8); await pg.mouse.up()
+        await pg.wait_for_timeout(600)
+        await pg.screenshot(path=os.path.join(OUT, "etapas_custom_arrastre.png"))
+        return {"cap": len(cap), "saved": json.loads((await pg.evaluate(SAVED))[-1]), "order": await pg.evaluate(COL0),
+                "sel": await pg.evaluate("() => window.__sel"), "ev": await pg.evaluate("() => __ev.join('')")}
+    _, r = await scene(b, "etapas_custom", d_stages(objects={"order": {"nodeOrder": "custom"}}), 1200, 700, lic, view=1, extra=arrastre)
+    s0 = [k for k in r["saved"] if k.startswith("s0")]
+    check("custom: guarda el orden al entrar; arrastrar sube Online, lo guarda, sin selección ni render nuevo",
+          r["cap"] >= 1 and r["order"][0] == "Online" and s0 and s0[0].endswith("Online") and not r["sel"] and r["ev"] == "SF", str(r["order"]) + " " + str(s0) + " ev=" + r["ev"])
+
+    # Lock layout con orden por valor: si Online pasa a ser el mayor, sigue donde estaba al bloquear.
+    async def bloqueo(pg):
+        await pg.wait_for_timeout(600)
+        before = await pg.evaluate(COL0)
+        saved = (await pg.evaluate(SAVED))[-1]
+        big = ETAPAS.copy(); big.loc[big["Canal"] == "Online", "Valor"] *= 10
+        d2 = dv(big, [("Canal", "stages"), ("Región", "stages"), ("Familia", "stages")], "Valor",
+                objects={"order": {"nodeOrder": "value", "lockLayout": True, "saved": saved}})
+        await update(pg, d2, 1200, 700, 1)
+        after = await pg.evaluate(COL0)
+        d3 = dv(big, [("Canal", "stages"), ("Región", "stages"), ("Familia", "stages")], "Valor", objects={"order": {"nodeOrder": "value"}})
+        await update(pg, d3, 1200, 700, 1)
+        free = await pg.evaluate(COL0)
+        return before, after, free
+    _, (bef, aft, fr) = await scene(b, "etapas_lock", d_stages(objects={"order": {"nodeOrder": "value", "lockLayout": True}}), 1200, 700, lic, view=1, extra=bloqueo)
+    check("lock layout: el orden no cambia al cambiar los datos (sin bloqueo, sí)", bef == aft and fr[0] == "Online" and bef[0] != "Online", f"{bef} → {aft} · sin bloqueo {fr}")
+
+    # Ancho mínimo: las cintas finas se engordan con trazo discontinuo y la línea de estado lo cuenta.
+    async def anchos(pg): return await pg.evaluate("() => document.querySelectorAll('.tcsk-wide').length")
+    n, nw = await scene(b, "etapas_minwidth", d_stages(objects={"flows": {"minWidth": 6}}), 600, 350, lic, extra=anchos)
+    check("ancho mínimo: cintas engordadas marcadas y contadas", nw > 0 and f"wider than their value: {nw}" in n, f"{nw} · {n}")
+
+    # Color por primera etapa: las cintas que mezclan canales se pintan en franjas con el color de cada canal.
+    async def franjas(pg):
+        return await pg.evaluate("() => ({ flows: document.querySelectorAll('g.tcsk-flow').length, ribs: document.querySelectorAll('g.tcsk-flow .tcsk-rib').length })")
+    _, r = await scene(b, "etapas_color_primera", d_stages(objects={"flows": {"colorBy": "first"}}), 1200, 700, lic, extra=franjas)
+    check("color por primera etapa: cintas en franjas", r["ribs"] > r["flows"], str(r))
+    await scene(b, "etapas_color_ultima", d_stages(objects={"flows": {"colorBy": "last"}}), 1200, 700, lic)
+
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":
         async def wm(pg): return await pg.evaluate("() => getComputedStyle(document.querySelector('.tcviz-wm')).display")

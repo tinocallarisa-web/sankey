@@ -460,8 +460,27 @@
                 "value": "crossings",
                 "displayName": "Minimize crossings (reorders when you filter)",
                 "displayNameKey": "Enum_no_crossings"
+              },
+              {
+                "value": "custom",
+                "displayName": "Custom (drag nodes up or down)",
+                "displayNameKey": "Enum_no_custom"
               }
             ]
+          }
+        },
+        "lockLayout": {
+          "displayName": "Lock layout",
+          "displayNameKey": "Prop_order_lockLayout",
+          "type": {
+            "bool": true
+          }
+        },
+        "saved": {
+          "displayName": "Saved order",
+          "displayNameKey": "Prop_order_saved",
+          "type": {
+            "text": true
           }
         },
         "blankStage": {
@@ -582,8 +601,25 @@
                 "value": "neutral",
                 "displayName": "Neutral",
                 "displayNameKey": "Enum_cb_neutral"
+              },
+              {
+                "value": "first",
+                "displayName": "First stage (follow each origin)",
+                "displayNameKey": "Enum_cb_first"
+              },
+              {
+                "value": "last",
+                "displayName": "Last stage (where each path ends)",
+                "displayNameKey": "Enum_cb_last"
               }
             ]
+          }
+        },
+        "minWidth": {
+          "displayName": "Minimum ribbon width (px, 0 = off)",
+          "displayNameKey": "Prop_flows_minWidth",
+          "type": {
+            "numeric": true
           }
         },
         "fill": {

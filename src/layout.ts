@@ -39,6 +39,8 @@ export interface BackGeom { x0: number; y0: number; x1: number; y1: number; lane
 
 export interface LayoutOpts {
     order: string;
+    /** Orden guardado (Lock layout / Custom): claves de nodo en orden. Los que no están van detrás, por Data model. */
+    saved?: string[] | null;
     nodeW: number;
     gap: number;
     lanePad: number;
@@ -87,9 +89,17 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
 
     // ── Orden ──
     const real = (s: Slot) => !s.dummy;
+    const savedIx = o.saved && o.saved.length ? new Map(o.saved.map((k, i) => [k, i] as [string, number])) : null;
     const sortFixed = (list: Slot[]) => {
         const r = list.filter(real), d = list.filter(x => x.dummy);
-        if (o.order === "name") r.sort((x, y) => cmp(x.name, y.name) || cmp(x.key, y.key));
+        if (savedIx) {
+            const ix = (x: Slot) => savedIx.has(x.key) ? savedIx.get(x.key) : Infinity;
+            r.sort((x, y) => {
+                const a = ix(x), b = ix(y);
+                if (a !== b) return a < b ? -1 : 1;
+                return a === Infinity ? x.first - y.first || cmp(x.key, y.key) : 0;
+            });
+        } else if (o.order === "name") r.sort((x, y) => cmp(x.name, y.name) || cmp(x.key, y.key));
         else if (o.order === "value") r.sort((x, y) => y.size - x.size || cmp(x.name, y.name) || cmp(x.key, y.key));
         else r.sort((x, y) => x.first - y.first || cmp(x.key, y.key));
         d.sort((x, y) => x.first - y.first || cmp(x.key, y.key));
@@ -97,7 +107,7 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
     };
     for (let c = 0; c < ncol; c++) { cols[c] = sortFixed(cols[c]); cols[c].forEach((s, i) => { s.ord = i; }); }
 
-    if (o.order === "crossings" && ncol > 1) {
+    if (o.order === "crossings" && !savedIx && ncol > 1) {
         const inc = new Map<string, Seg[]>(), outg = new Map<string, Seg[]>();
         for (const sg of segs) {
             (inc.get(sg.b) || inc.set(sg.b, []).get(sg.b)).push(sg);

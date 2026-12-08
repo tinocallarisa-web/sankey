@@ -62,7 +62,12 @@ OBJECTS = [
     ("order", "Sorting", [
         ("nodeOrder", "Node order", E(("model", "Enum_no_model", "Data model"), ("name", "Enum_no_name", "Name"),
                                       ("value", "Enum_no_value", "Value"),
-                                      ("crossings", "Enum_no_crossings", "Minimize crossings (reorders when you filter)"))),
+                                      ("crossings", "Enum_no_crossings", "Minimize crossings (reorders when you filter)"),
+                                      ("custom", "Enum_no_custom", "Custom (drag nodes up or down)"))),
+        # Guarda el orden actual: al filtrar, los nodos no cambian de sitio (nuevos al final; los que faltan cierran el hueco).
+        ("lockLayout", "Lock layout", "bool"),
+        # Oculto (no sale en el panel): JSON con las claves de nodo en orden. Lo escriben Lock layout y el arrastre.
+        ("saved", "Saved order", "text"),
         ("blankStage", "Skip stages: empty stage value", E(("blank", "Enum_bs_blank", "Show as (Blank)"), ("skip", "Enum_bs_skip", "Skip the stage"),
                                                           ("end", "Enum_bs_end", "End the path"))),
     ]),
@@ -77,7 +82,11 @@ OBJECTS = [
     ]),
     ("flows", "Flows", [
         ("colorBy", "Color flows by", E(("auto", "Enum_cb_auto", "Auto (balance: by sign, else source)"), ("source", "Enum_cb_source", "Source"),
-                                        ("target", "Enum_cb_target", "Target"), ("neutral", "Enum_cb_neutral", "Neutral"))),
+                                        ("target", "Enum_cb_target", "Target"), ("neutral", "Enum_cb_neutral", "Neutral"),
+                                        ("first", "Enum_cb_first", "First stage (follow each origin)"),
+                                        ("last", "Enum_cb_last", "Last stage (where each path ends)"))),
+        # Grosor mínimo de dibujo; la cinta engordada lleva trazo discontinuo y la línea de estado lo cuenta (SPEC §2).
+        ("minWidth", "Minimum ribbon width (px, 0 = off)", "num"),
         ("fill", "Color (fx)", "colorfx"),
         ("opacity", "Opacity %", "num"),
         ("curvature", "Curvature %", "num"),

@@ -83,9 +83,9 @@ const URL_VIDEO = "";
 
 interface Settings {
     template: string; guide: boolean;
-    nodeOrder: string; blankStage: string;
+    nodeOrder: string; blankStage: string; lockLayout: boolean; savedOrder: string;
     nodeFill: string; nodeWidth: number; nodeGap: number; nodeShape: string;
-    flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string;
+    flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number;
     labels: boolean; labelContent: string; flowLabels: boolean; flowContent: string; headers: boolean;
     labelFontFamily: string; labelFontSize: number; labelBold: boolean; labelColor: string; labelUnits: string;
     costsAs: string; totalLabel: string; resultLabel: string; lossLabel: string;
@@ -98,10 +98,10 @@ interface Settings {
 /** Tamaños de letra en pt (tabla común de la colección, src/comun/tipografia.ts). */
 const DEFAULTS: Settings = {
     template: "report", guide: true,
-    nodeOrder: "model", blankStage: "blank",
+    nodeOrder: "model", blankStage: "blank", lockLayout: false, savedOrder: "",
     nodeFill: "", nodeWidth: 0, nodeGap: 0, nodeShape: "bar",
     // Cintas al 38 % con el color del origen (SPEC §3: 35–40 %); en balance, por signo.
-    flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto",
+    flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto", flowMinWidth: 0,
     labels: true, labelContent: "all", flowLabels: true, flowContent: "value", headers: true,
     labelFontFamily: FONT_STACK, labelFontSize: TEXT_DEFAULTS.dataLabel, labelBold: false, labelColor: "", labelUnits: "auto",
     // IBCS: ingresos neutros, costes en rojo, resultado en verde (o rojo si es pérdida).
@@ -115,10 +115,10 @@ const DEFAULTS: Settings = {
 /** Clave de ajuste → [objeto, propiedad] de capabilities.json (tools/gen_capabilities.py). */
 const PROPS: Record<keyof Settings, [string, string]> = {
     template: ["style", "template"], guide: ["style", "guide"],
-    nodeOrder: ["order", "nodeOrder"], blankStage: ["order", "blankStage"],
+    nodeOrder: ["order", "nodeOrder"], blankStage: ["order", "blankStage"], lockLayout: ["order", "lockLayout"], savedOrder: ["order", "saved"],
     nodeFill: ["nodes", "fill"], nodeWidth: ["nodes", "width"], nodeGap: ["nodes", "gap"], nodeShape: ["nodes", "shape"],
     flowColorBy: ["flows", "colorBy"], flowFill: ["flows", "fill"], flowOpacity: ["flows", "opacity"], flowCurv: ["flows", "curvature"],
-    arrows: ["flows", "arrows"],
+    arrows: ["flows", "arrows"], flowMinWidth: ["flows", "minWidth"],
     labels: ["labels", "show"], labelContent: ["labels", "content"], flowLabels: ["labels", "flowLabels"], flowContent: ["labels", "flowContent"],
     headers: ["labels", "headers"], labelFontFamily: ["labels", "fontFamily"], labelFontSize: ["labels", "fontSize"], labelBold: ["labels", "bold"],
     labelColor: ["labels", "color"], labelUnits: ["labels", "units"],
@@ -259,6 +259,14 @@ export class Visual implements IVisual {
     private nodeSelector = new Map<string, any>();
     private linkColors = new Map<string, string>();
     private rowVal: number[] = [];
+    /** Orden guardado (claves de nodo) más reciente: el del arrastre se usa ya, antes de que vuelva por update(). */
+    private localOrder: string[] | null = null;
+    /** Color flows by First / Last stage: cada cinta en franjas por el nodo de esa etapa de sus filas (modo etapas). */
+    private linkBands = new Map<string, { node: string; v: number }[]>();
+    private localOrderSrc = "";
+    private persistTimer: number | null = null;
+    private dragging = false;
+    private justDragged = false;
     private emptyReason = "";
     private mode: DataMode = "pairs";
     private valueFormat: string | undefined;
@@ -729,6 +737,16 @@ export class Visual implements IVisual {
             this.colors.set(nd.key, hc.on ? hc.fg : c);
         }
         const neutral = look?.grid ?? "#B3B0AD";
+        // Franjas: la primera (o última) etapa de cada fila decide su color; la cinta conserva su grosor total.
+        this.linkBands = new Map();
+        const bandBy = this.mode === "stages" && (s.flowColorBy === "first" || s.flowColorBy === "last") && !s.flowFill ? s.flowColorBy : "";
+        const rowEnd = new Map<number, MNode>();
+        if (bandBy) {
+            for (const nd of model.nodes) for (const r of nd.rows) {
+                const cur = rowEnd.get(r);
+                if (!cur || (bandBy === "first" ? nd.col < cur.col : nd.col > cur.col)) rowEnd.set(r, nd);
+            }
+        }
         for (const l of model.links) {
             let c: string | null = l.rows.length ? this.ruleOf([valCol, ...allCats], "flows", l.rows[0]) : null;
             if (!c && s.flowFill) c = s.flowFill;
@@ -739,6 +757,18 @@ export class Visual implements IVisual {
                 else if (by === "target") c = this.colors.get(tn.key);
                 else if (by === "auto" && this.mode === "balance") c = tn.kind === "total" ? this.colors.get(sn.key) : this.colors.get(tn.key);
                 else c = this.colors.get(sn.key);
+                if (bandBy) {
+                    const acc = new Map<string, number>();
+                    for (const r of l.rows) {
+                        const v = this.rowVal[r];
+                        const nd = rowEnd.get(r);
+                        if (v > 0 && nd) acc.set(nd.key, (acc.get(nd.key) || 0) + v);
+                    }
+                    if (acc.size > 1 || (acc.size === 1 && !acc.has(bandBy === "first" ? l.s : l.t))) {
+                        const tot = Array.from(acc.values()).reduce((a, b) => a + b, 0);
+                        this.linkBands.set(l.key, Array.from(acc.entries()).map(([node, v]) => ({ node, v: v / tot })));
+                    } else if (acc.size === 1) c = this.colors.get(Array.from(acc.keys())[0]);
+                }
             }
             this.linkColors.set(l.key, hc.on ? hc.fg : c);
         }
@@ -951,11 +981,19 @@ export class Visual implements IVisual {
         const nodeW = s.nodeWidth > 0 ? clamp(s.nodeWidth, 2, 40) : (tier === "s" ? 7 : tier === "m" ? 12 : 14);
         const gap = s.nodeGap > 0 ? clamp(s.nodeGap, 1, 60) : (tier === "s" ? 4 : tier === "m" ? 10 : 14);
         const area: Rect = { x: left, y: top, w: Math.max(20, W - left - right), h: Math.max(20, H - top - bottom) };
+        // Orden guardado: Custom (arrastre) o Lock layout. Al encender Lock layout se guarda el orden que se ve en ese momento.
+        const useSaved = s.nodeOrder === "custom" || s.lockLayout;
+        const relock = s.lockLayout && s.nodeOrder !== "custom" &&
+            (this.prevLock === false || (this.prevOrder !== null && this.prevOrder !== s.nodeOrder));
+        const saved = useSaved && !relock ? this.savedKeys(s) : null;
+        this.prevLock = s.lockLayout;
+        this.prevOrder = s.nodeOrder;
         const lay = layout(
             m.nodes.map(nd => ({ key: nd.key, col: nd.col, size: nd.size, first: nd.first, name: nd.name })),
             m.links.map(l => ({ key: l.key, s: l.s, t: l.t, value: l.value, back: l.back, self: l.self })),
-            area, { order: s.nodeOrder, nodeW, gap, lanePad: 4 });
+            area, { order: s.nodeOrder, nodeW, gap, lanePad: 4, saved });
         this.lay = lay;
+        if (useSaved && (!saved || !saved.length)) this.storeOrder(this.orderOf(lay), true);
 
         // ── Cintas ──
         const flowsG = this.el("g", { class: "tcsk-flows" }, this.svg);
@@ -965,9 +1003,17 @@ export class Visual implements IVisual {
         const hlOn = m.hasHl;
         const arrows = s.arrows;
         const geomBy = new Map(lay.links.map(g => [g.key, g] as [string, typeof lay.links[0]]));
+        const minW = clamp(s.flowMinWidth, 0, 20);
+        let nWide = 0;
+        const nodeY = (k: string) => { const n = lay.nodes.get(k); return n ? n.y : 0; };
         for (const l of m.links) {
-            const g = geomBy.get(l.key);
-            if (!g) continue;
+            const g0 = geomBy.get(l.key);
+            if (!g0) continue;
+            // Ancho mínimo (SPEC §2): solo de dibujo, centrado en su banda, con trazo discontinuo; la escala no cambia.
+            const wide = minW > 0 && g0.th < minW;
+            if (wide) nWide++;
+            const g = wide ? { ...g0, th: minW, stops: g0.stops.map(p => ({ x: p.x, y: p.y - (minW - g0.th) / 2 })),
+                back: g0.back ? { ...g0.back, y0: g0.back.y0 - (minW - g0.th) / 2, y1: g0.back.y1 - (minW - g0.th) / 2, lane: g0.back.lane - (minW - g0.th) / 2 } : null } : g0;
             const color = this.linkColors.get(l.key);
             const grp = this.el("g", { "data-item": "l:" + l.key, class: "tcsk-flow" }, flowsG);
             const baseOp = hc.on ? 0.25 : (hlOn ? op * 0.4 : op);
@@ -980,9 +1026,23 @@ export class Visual implements IVisual {
                 }
                 if (arrows !== "off") this.arrow(grp, g.back.x1, g.back.y1 + g.th / 2, g.th, hc.on ? hc.fg : dim);
             } else {
-                const d = ribbonPath(g.stops, g.th, curv);
-                this.el("path", { d, fill: color, "fill-opacity": baseOp, "data-op": baseOp, class: "tcsk-rib",
-                    stroke: hc.on ? hc.fg : "none", "stroke-width": hc.on ? 1 : 0 }, grp);
+                const bands = hc.on ? null : this.linkBands.get(l.key);
+                if (bands) {
+                    // Franjas en el orden vertical de su nodo, con el grosor de cada parte dentro de la cinta.
+                    let off = 0;
+                    for (const b of bands.slice().sort((x, y) => nodeY(x.node) - nodeY(y.node))) {
+                        const th = g.th * b.v;
+                        this.el("path", { d: ribbonPath(g.stops.map(p => ({ x: p.x, y: p.y + off })), th, curv), fill: this.colors.get(b.node) || color,
+                            "fill-opacity": baseOp, "data-op": baseOp, class: "tcsk-rib" }, grp);
+                        off += th;
+                    }
+                } else {
+                    const d = ribbonPath(g.stops, g.th, curv);
+                    this.el("path", { d, fill: color, "fill-opacity": baseOp, "data-op": baseOp, class: "tcsk-rib",
+                        stroke: hc.on ? hc.fg : "none", "stroke-width": hc.on ? 1 : 0 }, grp);
+                }
+                if (wide) this.el("path", { d: ribbonPath(g.stops, g.th, curv), fill: "none", stroke: hc.on ? hc.fg : color, "stroke-width": 1,
+                    "stroke-dasharray": "3 2", "stroke-opacity": 0.9, "pointer-events": "none", class: "tcsk-wide" }, grp);
                 if (hlOn && l.hl > 0) {
                     this.el("path", { d: ribbonPath(g.stops, g.th, curv, Math.min(1, l.hl / l.value)), fill: color, "fill-opacity": Math.min(1, op * 1.6), "pointer-events": "none" }, grp);
                 }
@@ -993,12 +1053,15 @@ export class Visual implements IVisual {
             }
             this.wireItem(grp, "l:" + l.key);
         }
+        if (nWide) this.drawNotes.push(this.t("UI_Widened", "Flows drawn wider than their value:") + " " + nWide);
 
         // ── Nodos ──
         const nodesG = this.el("g", { class: "tcsk-nodes" }, this.svg);
         this.subSelectable(nodesG, "nodes", this.t("Obj_nodes", "Nodes"), powerbi.visuals.SubSelectionStylesType.Shape);
         const rx = s.nodeShape === "capsule" ? nodeW / 2 : s.nodeShape === "rounded" ? Math.min(4, nodeW / 2) : 1;
         const byCol: LNode[][] = Array.from({ length: m.ncol }, () => []);
+        // Orden Custom: arrastre vertical dentro de la columna, solo editando (el autor fija el orden para todos).
+        const canDrag = s.nodeOrder === "custom" && this.isEditing() && this.canInteract && !this.formatMode;
         lay.nodes.forEach(n => { if (!n.dummy) byCol[n.col].push(n); });
         byCol.forEach(list => list.sort((a, b) => a.y - b.y));
         byCol.forEach((list, ci) => list.forEach((ln, ri) => {
@@ -1015,6 +1078,7 @@ export class Visual implements IVisual {
             }
             // Hit area mínima para nodos muy finos (clic y hover posibles sin engordar el dibujo).
             if (ln.h < 6) this.el("rect", { x: ln.x.toFixed(2), y: (ln.y + ln.h / 2 - 3).toFixed(2), width: ln.w.toFixed(2), height: 6, fill: "transparent" }, g);
+            if (canDrag) this.wireDrag(g, nd.key, ci, byCol);
             const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
             g.setAttribute("aria-label", a + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (b && s.labelContent === "all" ? ", " + b.split(" · ")[1] : ""));
             this.wireItem(g, "n:" + nd.key);
@@ -1160,6 +1224,93 @@ export class Visual implements IVisual {
         }
     }
 
+    // ── Orden guardado (Lock layout / Custom) ────────────────────────────────
+
+    private prevLock: boolean | null = null;
+    private prevOrder: string | null = null;
+
+    /** Orden guardado vigente: el local (arrastre recién hecho) hasta que vuelva igual por update(); si no, el del informe. */
+    private savedKeys(s: Settings): string[] | null {
+        if (this.localOrder) {
+            if (this.localOrderSrc && s.savedOrder === this.localOrderSrc) this.localOrder = null;
+            else return this.localOrder;
+        }
+        try {
+            const v = JSON.parse(s.savedOrder || "[]");
+            return Array.isArray(v) ? v.filter(x => typeof x === "string") : null;
+        } catch { return null; }
+    }
+
+    /** Claves de los nodos reales en el orden que se ve: columna a columna, de arriba abajo. */
+    private orderOf(lay: LayoutOut, moved?: { key: string; col: number; y: number }): string[] {
+        const cols = new Map<number, LNode[]>();
+        lay.nodes.forEach(n => { if (!n.dummy) (cols.get(n.col) || cols.set(n.col, []).get(n.col)).push(n); });
+        const out: string[] = [];
+        Array.from(cols.keys()).sort((a, b) => a - b).forEach(c => {
+            const list = cols.get(c).map(n => ({ key: n.key, y: moved && n.key === moved.key ? moved.y : n.y + n.h / 2 }));
+            list.sort((a, b) => a.y - b.y);
+            list.forEach(x => out.push(x.key));
+        });
+        return out;
+    }
+
+    /**
+     * Guarda el orden: se usa ya en local y se escribe en el informe con espera (nunca dentro de update() ni del callback de
+     * selección; SPEC §3). Solo editando: en lectura no se guarda nada para los demás.
+     */
+    private storeOrder(keys: string[], quiet: boolean): void {
+        const json = JSON.stringify(keys);
+        this.localOrder = keys;
+        this.localOrderSrc = json;
+        if (!this.isEditing()) return;
+        if (this.persistTimer !== null) window.clearTimeout(this.persistTimer);
+        this.persistTimer = window.setTimeout(() => {
+            this.persistTimer = null;
+            if (this.destroyed) return;
+            this.host.persistProperties({ merge: [{ objectName: "order", selector: null as any, properties: { saved: json } }] });
+        }, quiet ? 400 : 250);
+    }
+
+    /** Arrastre vertical de un nodo (orden Custom): el nodo y su etiqueta siguen al puntero; al soltar, nuevo orden. */
+    private wireDrag(g: SVGGElement, key: string, col: number, byCol: LNode[][]): void {
+        g.style.cursor = "ns-resize";
+        g.addEventListener("pointerdown", (e: PointerEvent) => {
+            if (e.button !== 0) return;
+            const y0 = e.clientY;
+            const ln = byCol[col].find(n => n.key === key);
+            if (!ln) return;
+            const label = this.svg.querySelector<SVGGElement>(`g.tcsk-label[data-label="${CSS.escape(key)}"]`);
+            let moved = false;
+            const move = (ev: PointerEvent) => {
+                const dy = ev.clientY - y0;
+                if (!moved && Math.abs(dy) < 4) return;
+                if (!moved) {
+                    moved = true; this.dragging = true;
+                    this.host.tooltipService.hide({ immediately: true, isTouchEvent: false });
+                }
+                g.setAttribute("transform", `translate(0,${dy.toFixed(1)})`);
+                label?.setAttribute("transform", `translate(0,${dy.toFixed(1)})`);
+            };
+            const up = (ev: PointerEvent) => {
+                g.removeEventListener("pointermove", move);
+                g.removeEventListener("pointerup", up);
+                g.removeEventListener("pointercancel", up);
+                try { g.releasePointerCapture(ev.pointerId); } catch { /* ya liberado */ }
+                this.dragging = false;
+                if (!moved || !this.lay) return;
+                this.justDragged = true;
+                window.setTimeout(() => { this.justDragged = false; }, 300);
+                const dy = ev.clientY - y0;
+                this.storeOrder(this.orderOf(this.lay, { key, col, y: ln.y + ln.h / 2 + dy }), false);
+                this.draw();
+            };
+            try { g.setPointerCapture(e.pointerId); } catch { /* sin captura */ }
+            g.addEventListener("pointermove", move);
+            g.addEventListener("pointerup", up);
+            g.addEventListener("pointercancel", up);
+        });
+    }
+
     private fmtOfRowsCached(l: MLink): string | undefined {
         const valCol = Array.from(this.lastDv?.categorical?.values || []).find(c => c.source.roles?.["values"]);
         if (!valCol) return this.valueFormat;
@@ -1253,6 +1404,7 @@ export class Visual implements IVisual {
         g.addEventListener("click", (e) => {
             if (this.formatMode) return;
             e.stopPropagation();
+            if (this.justDragged) { this.justDragged = false; return; }
             this.keyboardNav = false;
             this.selectKeys([key], e.ctrlKey || e.metaKey);
         });
@@ -1261,8 +1413,8 @@ export class Visual implements IVisual {
             if (!this.canInteract) return;
             this.selectionManager.showContextMenu(this.menuId(this.items.get(key)), { x: e.clientX, y: e.clientY });
         });
-        g.addEventListener("mousemove", (e) => this.showTooltip(key, e.clientX, e.clientY));
-        g.addEventListener("mouseenter", () => this.setHover(key));
+        g.addEventListener("mousemove", (e) => { if (!this.dragging) this.showTooltip(key, e.clientX, e.clientY); });
+        g.addEventListener("mouseenter", () => { if (!this.dragging) this.setHover(key); });
         g.addEventListener("mouseleave", () => { this.host.tooltipService.hide({ immediately: false, isTouchEvent: false }); this.setHover(null); });
         if (key.startsWith("n:")) {
             g.addEventListener("focus", () => {
@@ -1487,10 +1639,10 @@ export class Visual implements IVisual {
         }
         // Resto al 15 %, recorrido al 80 % (SPEC §3).
         this.svg.querySelectorAll<SVGGElement>("g.tcsk-flow").forEach(g => {
-            const rib = g.querySelector<SVGPathElement>(".tcsk-rib");
-            if (!rib) return;
-            const attr = rib.getAttribute("fill") === "none" ? "stroke-opacity" : "fill-opacity";
-            rib.setAttribute(attr, String(Math.min(op, 0.15)));
+            g.querySelectorAll<SVGPathElement>(".tcsk-rib").forEach(rib => {
+                const attr = rib.getAttribute("fill") === "none" ? "stroke-opacity" : "fill-opacity";
+                rib.setAttribute(attr, String(Math.min(op, 0.15)));
+            });
         });
         this.svg.querySelectorAll<SVGGElement>("g.tcsk-node").forEach(g => g.setAttribute("opacity", nodesOn.has((g.getAttribute("data-item") || "").slice(2)) ? "1" : "0.35"));
         const flowsG = this.svg.querySelector(".tcsk-flows");
@@ -1531,11 +1683,11 @@ export class Visual implements IVisual {
             const k = g.getAttribute("data-item") || "";
             const it = this.items.get(k);
             const on = !has || sel.has(k) || (it?.link && (selNodes.has(it.link.s) || selNodes.has(it.link.t)));
-            const rib = g.querySelector<SVGPathElement>(".tcsk-rib");
-            if (!rib) return;
-            const base = Number(rib.getAttribute("data-op") || "0.38");
-            const attr = rib.getAttribute("fill") === "none" ? "stroke-opacity" : "fill-opacity";
-            rib.setAttribute(attr, String(on ? base : base * 0.3));
+            g.querySelectorAll<SVGPathElement>(".tcsk-rib").forEach(rib => {
+                const base = Number(rib.getAttribute("data-op") || "0.38");
+                const attr = rib.getAttribute("fill") === "none" ? "stroke-opacity" : "fill-opacity";
+                rib.setAttribute(attr, String(on ? base : base * 0.3));
+            });
             g.setAttribute("opacity", on ? "1" : "0.6");
         });
         const all = this.svg.querySelectorAll<SVGGElement>("g.tcsk-node");
@@ -2000,7 +2152,8 @@ export class Visual implements IVisual {
             card("style", "Style template", [dd("style", "template", "Template", s.template, tpls), tog("style", "guide", "Setup guide", s.guide)]),
             card("order", "Sorting", [
                 dd("order", "nodeOrder", "Node order", s.nodeOrder, [["model", "Enum_no_model", "Data model"], ["name", "Enum_no_name", "Name"], ["value", "Enum_no_value", "Value"],
-                    ["crossings", "Enum_no_crossings", "Minimize crossings (reorders when you filter)"]]),
+                    ["crossings", "Enum_no_crossings", "Minimize crossings (reorders when you filter)"], ["custom", "Enum_no_custom", "Custom (drag nodes up or down)"]]),
+                tog("order", "lockLayout", "Lock layout", s.lockLayout),
                 dd("order", "blankStage", "Skip stages: empty stage value", s.blankStage, [["blank", "Enum_bs_blank", "Show as (Blank)"], ["skip", "Enum_bs_skip", "Skip the stage"],
                     ["end", "Enum_bs_end", "End the path"]]),
             ]),
@@ -2013,10 +2166,12 @@ export class Visual implements IVisual {
             ]),
             card("flows", "Flows", [
                 dd("flows", "colorBy", "Color flows by", s.flowColorBy, [["auto", "Enum_cb_auto", "Auto (balance: by sign, else source)"], ["source", "Enum_cb_source", "Source"],
-                    ["target", "Enum_cb_target", "Target"], ["neutral", "Enum_cb_neutral", "Neutral"]]),
+                    ["target", "Enum_cb_target", "Target"], ["neutral", "Enum_cb_neutral", "Neutral"],
+                    ["first", "Enum_cb_first", "First stage (follow each origin)"], ["last", "Enum_cb_last", "Last stage (where each path ends)"]]),
                 fx("flows", "Color (fx)", s.flowFill),
                 num("flows", "opacity", "Opacity %", s.flowOpacity),
                 num("flows", "curvature", "Curvature %", s.flowCurv),
+                num("flows", "minWidth", "Minimum ribbon width (px, 0 = off)", s.flowMinWidth),
                 dd("flows", "arrows", "Directional arrows", s.arrows, [["auto", "Enum_ar_auto", "Auto (returns and loops)"], ["always", "Enum_ar_always", "Always"], ["off", "Enum_ar_off", "Off"]]),
             ]),
             card("labels", "Labels", [
