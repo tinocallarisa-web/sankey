@@ -325,6 +325,28 @@ async def run(b):
     diff = [k for k in same if f0[k] != f1[k]]
     check("colores: agrupar no cambia el color de los demás nodos", same and not diff, f"distintos: {diff}")
 
+    # ── Tamaño real de informe con nombres largos (alemán y finés) y Desktop en alemán ──
+    LARGO = {"Horeca": "Gastronomiebetriebe", "Retail": "Einzelhandelsgeschäfte", "Online": "Verkkokauppa-asiakkaat",
+             "Barcelona": "Nordrhein-Westfalen", "Girona": "Pohjois-Pohjanmaa", "Lleida": "Varsinais-Suomi", "Tarragona": "Mecklenburg-Vorpommern",
+             "Aguas": "Mineralwasserflaschen", "Refrescos": "Erfrischungsgetränke", "Cervezas": "Oluet ja siiderit", "Zumos": "Fruchtsäfte", "Café": "Kaffeespezialitäten"}
+    EL = ETAPAS.copy()
+    for c in ("Canal", "Región", "Familia"): EL[c] = EL[c].map(lambda v: LARGO.get(v, v) if isinstance(v, str) else v)
+    PL = PARES.copy()
+    PLM = {"Planta Lleida": "Produktionswerk Lleida", "Planta Reus": "Tuotantolaitos Reus", "Almacén Central": "Zentrallagerhaus", "Almacén Girona": "Varastokeskus Girona",
+           "Tiendas propias": "Eigene Filialgeschäfte", "Devoluciones": "Rücksendungen"}
+    for c in ("Origen", "Destino"): PL[c] = PL[c].map(lambda v: PLM.get(v, LARGO.get(v, v)))
+    OVER = """() => { const r = Array.from(document.querySelectorAll('svg text')).filter(t => !t.closest('.tcsk-guide') && t.getBoundingClientRect().width > 0).map(t => ({ t: t.textContent, b: t.getBoundingClientRect() }));
+        const o = []; for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) { const a = r[i].b, b = r[j].b;
+          if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 2 && b.top < a.bottom - 2) o.push(r[i].t + ' / ' + r[j].t); }
+        return { n: r.length, o, labs: document.querySelectorAll('.tcsk-labels text').length }; }"""
+    de = dict(lic, locale="de-DE")
+    for W, H in ((300, 200), (400, 250), (470, 380), (600, 350), (900, 500)):
+        for nm, d in (("etapas", dv(EL, [("Canal", "stages"), ("Región", "stages"), ("Familia", "stages")], "Valor")),
+                      ("pares", dv(PL, [("Origen", "source"), ("Destino", "target")], "Valor")),
+                      ("balance", d_bal(BALP))):
+            _, r = await scene(b, f"largo_{nm}_{W}x{H}", d, W, H, de, extra=lambda pg: pg.evaluate(OVER))
+            check(f"largo {nm} {W}x{H}: textos sin pisarse y con nombres de nodo", not r["o"] and r["labs"] > 0, f"textos={r['n']} etiquetas={r['labs']} pisados={r['o'][:3]}")
+
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":
         async def wm(pg): return await pg.evaluate("() => getComputedStyle(document.querySelector('.tcviz-wm')).display")

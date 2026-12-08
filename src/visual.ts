@@ -1019,11 +1019,29 @@ export class Visual implements IVisual {
         // Ancho con un 6 % + 2 px de margen: la fuente que pinta el SVG puede salir algo más ancha que la medida del canvas
         // (prueba Desktop 07-12: «3,49K · 30» recortado en el borde derecho).
         const safeW = (w: number) => w * 1.06 + 2;
-        const labelW = (nd: MNode) => {
-            const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
-            return safeW(Math.max(this.tw(a, lab, fam, true), twoLines && b ? this.tw(b, lab, fam, s.labelBold) : 0));
+        // Nombre que no cabe en una línea: se parte en dos por el espacio o guion que deja la línea más larga lo más corta
+        // posible (nombres largos en alemán o finés a tamaño de informe; antes la etiqueta desaparecía). Nunca «…».
+        const fitName = (a: string, maxW: number): string[] | null => {
+            if (safeW(this.tw(a, lab, fam, true)) <= maxW) return [a];
+            let best: string[] | null = null, bestW = Infinity;
+            for (let k = 1; k < a.length; k++) {
+                const ch = a[k - 1];
+                if (ch !== " " && ch !== "-" && ch !== "/") continue;
+                const l1 = a.slice(0, k).trim(), l2 = a.slice(k).trim();
+                if (!l1 || !l2) continue;
+                const w = Math.max(safeW(this.tw(l1, lab, fam, true)), safeW(this.tw(l2, lab, fam, true)));
+                if (w < bestW) { bestW = w; best = [l1, l2]; }
+            }
+            return best && bestW <= maxW ? best : null;
         };
         const cap = W * (tier === "s" ? 0.3 : 0.26);
+        const labelW = (nd: MNode) => {
+            const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
+            const f = fitName(a, cap - 8);
+            if (!f) return Infinity;
+            const wb = twoLines && b ? safeW(this.tw(b, lab, fam, s.labelBold)) : 0;
+            return Math.max(...f.map(x => safeW(this.tw(x, lab, fam, true))), wb + 8 <= cap ? wb : 0);
+        };
         let left = 4, right = 4;
         if (s.labels) {
             const lw = m.nodes.filter(nd => nd.col === 0 && last > 0).map(labelW).filter(w => w + 8 <= cap);
@@ -1153,19 +1171,21 @@ export class Visual implements IVisual {
                 if (tier === "s" && ci !== 0 && ci !== last) return;
                 const side = ci === 0 && last > 0 ? "left" : "right";
                 const room = side === "left" ? left - 8 : ci === last ? right - 8 : colSpan - 10;
-                type Lab = { ln: LNode; nd: MNode; a: string; b: string; lines: number; can2: boolean; y0: number };
+                type Lab = { ln: LNode; nd: MNode; names: string[]; b: string; info: boolean; lines: number; y0: number };
                 const labs: Lab[] = [];
                 for (const ln of list) {
                     const nd = m.byKey.get(ln.key);
                     const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
-                    if (safeW(this.tw(a, lab, fam, true)) > room) continue;
-                    const can2 = twoLines && !!b && safeW(this.tw(b, lab, fam, s.labelBold)) <= room;
-                    labs.push({ ln, nd, a, b, lines: can2 ? 2 : 1, can2, y0: 0 });
+                    const names = fitName(a, room);
+                    if (!names) continue;
+                    const info = twoLines && !!b && safeW(this.tw(b, lab, fam, s.labelBold)) <= room;
+                    labs.push({ ln, nd, names, b, info, lines: names.length + (info ? 1 : 0), y0: 0 });
                 }
-                // Si no caben todas apiladas, primero una línea en los nodos pequeños, después se quitan los más pequeños.
+                // Si no caben todas apiladas, primero se quita la línea de cifras en los nodos pequeños, después las etiquetas
+                // más pequeñas.
                 const need = () => labs.reduce((t, x) => t + x.lines * lineH + 1, 0);
                 const bySize = labs.slice().sort((x, y) => x.nd.size - y.nd.size);
-                for (const x of bySize) { if (need() <= yMax - yMin) break; if (x.lines === 2) x.lines = 1; }
+                for (const x of bySize) { if (need() <= yMax - yMin) break; if (x.info) { x.info = false; x.lines--; } }
                 while (labs.length && need() > yMax - yMin) {
                     const smallest = labs.reduce((p, x) => (x.nd.size < p.nd.size ? x : p));
                     labs.splice(labs.indexOf(smallest), 1);
@@ -1189,16 +1209,18 @@ export class Visual implements IVisual {
                         this.el("path", { d: `M${edge.toFixed(1)},${cyN.toFixed(1)} L${xg.toFixed(1)},${cyL.toFixed(1)}`, fill: "none", stroke: dim,
                             "stroke-width": 0.75, "stroke-opacity": 0.8, "pointer-events": "none" }, g);
                     }
-                    const t1 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
-                        "font-weight": 600, fill: ink }, g);
-                    t1.textContent = x.a;
-                    if (x.lines === 2) {
-                        const t2 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
+                    x.names.forEach((nm, k) => {
+                        const t1 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + k * lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
+                            "font-weight": 600, fill: ink }, g);
+                        t1.textContent = nm;
+                    });
+                    if (x.info) {
+                        const t2 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + x.names.length * lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
                             "font-weight": s.labelBold ? 600 : 400, fill: dim }, g);
                         t2.textContent = x.b;
                     }
                     // Zona sensible: un rectángulo transparente del tamaño del texto (el texto solo responde sobre los trazos).
-                    const wMax = Math.max(this.tw(x.a, lab, fam, true), x.lines === 2 ? this.tw(x.b, lab, fam, s.labelBold) : 0);
+                    const wMax = Math.max(...x.names.map(nm => this.tw(nm, lab, fam, true)), x.info ? this.tw(x.b, lab, fam, s.labelBold) : 0);
                     this.el("rect", { x: (side === "left" ? x0 - wMax : x0).toFixed(1), y: x.y0.toFixed(1), width: wMax.toFixed(1), height: (x.lines * lineH).toFixed(1),
                         fill: "transparent", class: "tcsk-labhit" }, g);
                     if (!this.formatMode) this.wireItem(g, "n:" + nd.key);

@@ -255,33 +255,53 @@ export function buildModel(inp: ModelInput): Model {
  */
 function assignDepth(nodes: MNode[], links: MLink[]): void {
     const out = new Map<string, MLink[]>();
-    const indeg = new Map<string, number>();
     const byKey = new Map(nodes.map(n => [n.key, n] as [string, MNode]));
-    nodes.forEach(n => { out.set(n.key, []); indeg.set(n.key, 0); });
+    nodes.forEach(n => { out.set(n.key, []); });
     for (const l of links) {
         if (l.self) continue;
         out.get(l.s).push(l);
-        indeg.set(l.t, indeg.get(l.t) + 1);
     }
     out.forEach(list => list.sort((a, b) => cmp(byKey.get(a.t).name, byKey.get(b.t).name) || cmp(a.t, b.t)));
     const byName = nodes.slice().sort((a, b) => cmp(a.name, b.name) || cmp(a.key, b.key));
-    const starts = byName.filter(n => indeg.get(n.key) === 0).concat(byName.filter(n => indeg.get(n.key) > 0));
-    const state = new Map<string, number>(); // 0 sin ver, 1 en la pila, 2 cerrado
-    for (const st of starts) {
-        if (state.get(st.key)) continue;
-        // DFS iterativo (miles de nodos sin desbordar la pila)
-        const stack: { k: string; i: number }[] = [{ k: st.key, i: 0 }];
-        state.set(st.key, 1);
-        while (stack.length) {
-            const top = stack[stack.length - 1];
-            const list = out.get(top.k);
-            if (top.i >= list.length) { state.set(top.k, 2); stack.pop(); continue; }
-            const l = list[top.i++];
-            const s = state.get(l.t) || 0;
-            if (s === 1) { l.back = true; continue; }
-            if (s === 0) { state.set(l.t, 1); stack.push({ k: l.t, i: 0 }); }
-        }
+    // Ciclos (Eades–Lin–Smyth con pesos): se ordenan los nodos quitando sumideros (al final) y fuentes (al principio); si no
+    // queda ninguno, va delante el de mayor salida − entrada. Retorno = flujo que va contra ese orden. Corta poco valor y no
+    // depende de los nombres (con el corte por orden alfabético, cambiar los nombres convertía un flujo grande en retorno:
+    // prueba con nombres alemanes, 08-12). Desempates por nombre y clave: mismo dato, mismo resultado.
+    const alive = new Set(nodes.map(n => n.key));
+    const inW = new Map<string, number>(), outW = new Map<string, number>();
+    const inL = new Map<string, MLink[]>();
+    nodes.forEach(n => { inW.set(n.key, 0); outW.set(n.key, 0); inL.set(n.key, []); });
+    for (const l of links) {
+        if (l.self) continue;
+        outW.set(l.s, outW.get(l.s) + l.value); inW.set(l.t, inW.get(l.t) + l.value);
+        inL.get(l.t).push(l);
     }
+    const remove = (k: string) => {
+        alive.delete(k);
+        for (const l of out.get(k)) if (!l.self && alive.has(l.t)) inW.set(l.t, inW.get(l.t) - l.value);
+        for (const l of inL.get(k)) if (!l.self && alive.has(l.s)) outW.set(l.s, outW.get(l.s) - l.value);
+    };
+    const eps = (k: string, m: Map<string, number>) => m.get(k) <= 1e-12;
+    const s1: string[] = [], s2: string[] = [];
+    while (alive.size) {
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const n of byName) if (alive.has(n.key) && eps(n.key, outW)) { remove(n.key); s2.unshift(n.key); changed = true; }
+            for (const n of byName) if (alive.has(n.key) && eps(n.key, inW)) { remove(n.key); s1.push(n.key); changed = true; }
+        }
+        if (!alive.size) break;
+        let pick: MNode | null = null, best = -Infinity;
+        for (const n of byName) {
+            if (!alive.has(n.key)) continue;
+            const d = outW.get(n.key) - inW.get(n.key);
+            if (d > best) { best = d; pick = n; }
+        }
+        remove(pick.key); s1.push(pick.key);
+    }
+    const pos = new Map<string, number>();
+    s1.concat(s2).forEach((k, i) => pos.set(k, i));
+    for (const l of links) if (!l.self) l.back = pos.get(l.s) >= pos.get(l.t);
     // Camino más largo sobre el grafo sin retornos (Kahn).
     const deg = new Map<string, number>();
     nodes.forEach(n => deg.set(n.key, 0));
