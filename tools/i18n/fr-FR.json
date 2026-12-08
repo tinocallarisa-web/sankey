@@ -38,7 +38,7 @@
   "Prop_accessibility_minTextSize": "Taille de texte minimale",
   "Prop_background_color": "Couleur",
   "Prop_general_formatString": "Chaîne de format",
-  "Prop_labels_bold": "Gras",
+  "Prop_labels_bold": "Valeurs en gras",
   "Prop_labels_color": "Couleur du texte (vide = automatique)",
   "Prop_labels_fontFamily": "Police",
   "Prop_labels_fontSize": "Taille du texte",
@@ -59,5 +59,7 @@
   "UI_ReadingFree": "Fonctions Pro non appliquées en mode lecture :",
   "UI_Show": "Afficher",
   "UI_TextColor": "Couleur du texte",
-  "UI_IncomeLoss": "Produits et perte"
+  "UI_IncomeLoss": "Produits et perte",
+  "Prop_labels_nameBold": "Noms des nœuds en gras",
+  "Prop_labels_headerBold": "En-têtes d’étape en gras"
 }

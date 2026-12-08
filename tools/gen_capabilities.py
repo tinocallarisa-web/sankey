@@ -115,7 +115,10 @@ OBJECTS = [
         ("headers", "Stage headers", "bool"),
         ("fontFamily", "Font", "font"),
         ("fontSize", "Text size", "size"),
-        ("bold", "Bold", "bool"),
+        # Negrita del control de fuente: cifras de los nodos y etiquetas de flujo. Nombres y cabeceras, con su interruptor.
+        ("bold", "Bold values", "bool"),
+        ("nameBold", "Bold node names", "bool"),
+        ("headerBold", "Bold stage headers", "bool"),
         ("color", "Text color (empty = automatic)", "color"),
         ("units", "Display units", UNITS),
     ]),
@@ -132,6 +135,19 @@ OBJECTS = [
     ("status", "Status line", [
         ("show", "Show", "bool"),
         ("equation", "Balance equation", "bool"),
+    ]),
+    ("smallMultiples", "Small multiples", [
+        ("columns", "Columns (0 = automatic)", "num"),
+        ("gap", "Space between panels", "num"),
+        ("scale", "Scale", E(("shared", "Enum_sc_shared", "Shared (same width = same value)"), ("independent", "Enum_sc_independent", "Each panel its own"))),
+        ("titleFontFamily", "Title font", "font"),
+        ("titleSize", "Title size", "size"),
+        ("titleColor", "Title color (empty = automatic)", "color"),
+        ("titleBold", "Bold title", "bool"),
+        ("titleAlign", "Title alignment", E(("left", "Enum_al_left", "Left"), ("center", "Enum_al_center", "Center"))),
+        ("background", "Panel background", "color"),
+        ("border", "Panel border", "bool"),
+        ("borderColor", "Panel border color", "color"),
     ]),
     ("accessibility", "Accessibility", [
         ("highContrast", "High contrast", E(("auto", "Enum_hc_auto", "Automatic (Windows setting)"), ("on", "Enum_hc_on", "On"))),

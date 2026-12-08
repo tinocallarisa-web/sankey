@@ -38,7 +38,7 @@
   "Prop_accessibility_minTextSize": "最小のテキスト サイズ",
   "Prop_background_color": "色",
   "Prop_general_formatString": "書式指定文字列",
-  "Prop_labels_bold": "太字",
+  "Prop_labels_bold": "値を太字",
   "Prop_labels_color": "文字の色 (空 = 自動)",
   "Prop_labels_fontFamily": "フォント",
   "Prop_labels_fontSize": "テキストのサイズ",
@@ -58,5 +58,7 @@
   "UI_ProPreview": "Pro プレビュー",
   "UI_ReadingFree": "閲覧ビューでは適用されない Pro 機能:",
   "UI_Show": "表示",
-  "UI_TextColor": "テキストの色"
+  "UI_TextColor": "テキストの色",
+  "Prop_labels_nameBold": "ノード名を太字",
+  "Prop_labels_headerBold": "ステージ見出しを太字"
 }

@@ -44,6 +44,8 @@ export interface LayoutOpts {
     nodeW: number;
     gap: number;
     lanePad: number;
+    /** Escala fija (small multiples con escala común): nunca mayor que la que cabe en este área. */
+    k?: number;
 }
 
 export interface LayoutOut {
@@ -156,6 +158,7 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
         if (sum > 0) k = Math.min(k, Math.max(0, room) / sum);
     }
     if (!isFinite(k)) k = 0;
+    if (o.k !== undefined && o.k > 0) k = Math.min(k, o.k);
 
     // ── Posiciones ──
     const colX: number[] = [];
@@ -170,7 +173,8 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
         const list = cols[c];
         const g = gapOf(list.length);
         const tot = list.reduce((t, s) => t + s.size * k, 0) + g * Math.max(0, list.length - 1);
-        let y = top0 + Math.max(0, (usable - tot) / 2);
+        // Con escala fija (small multiples) arriba: los paneles se comparan desde la misma línea.
+        let y = top0 + (o.k !== undefined && o.k > 0 ? 0 : Math.max(0, (usable - tot) / 2));
         for (const s of list) {
             const h = s.size * k;
             nodes.set(s.key, { key: s.key, col: c, dummy: s.dummy, x: colX[c], y, w: o.nodeW, h });

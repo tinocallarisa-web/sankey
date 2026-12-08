@@ -38,7 +38,7 @@
   "Prop_accessibility_minTextSize": "최소 텍스트 크기",
   "Prop_background_color": "색",
   "Prop_general_formatString": "서식 문자열",
-  "Prop_labels_bold": "굵게",
+  "Prop_labels_bold": "값 굵게",
   "Prop_labels_color": "텍스트 색(비우면 자동)",
   "Prop_labels_fontFamily": "글꼴",
   "Prop_labels_fontSize": "텍스트 크기",
@@ -58,5 +58,7 @@
   "UI_ProPreview": "Pro 미리 보기",
   "UI_ReadingFree": "읽기용 보기에 적용되지 않은 Pro 기능:",
   "UI_Show": "표시",
-  "UI_TextColor": "텍스트 색"
+  "UI_TextColor": "텍스트 색",
+  "Prop_labels_nameBold": "노드 이름 굵게",
+  "Prop_labels_headerBold": "단계 머리글 굵게"
 }

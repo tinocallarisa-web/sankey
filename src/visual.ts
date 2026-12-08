@@ -73,6 +73,10 @@ function isOurPaidPlan(spIdentifier: unknown): boolean {
  * (RangeError en SelectRefFinder.visitOr, Donut 25-11). Por encima, la selección se ve solo dentro del visual, con aviso.
  */
 const MAX_IDS = 1000;
+/** Small multiples: tope de paneles, y los que enseña la vista previa Pro. Separador del prefijo de panel en las claves. */
+const MAX_PANELS = 36;
+const PREVIEW_PANELS = 4;
+const PSEP = "\u0002";
 /** 30.000 filas por ventana × 10 = tope duro de 300.000 filas (SPEC §1). */
 const MAX_FETCH_ROUNDS = 10;
 
@@ -90,10 +94,12 @@ interface Settings {
     nodeFill: string; nodeWidth: number; nodeGap: number; nodeShape: string;
     flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number;
     labels: boolean; labelContent: string; flowLabels: boolean; flowContent: string; headers: boolean;
-    labelFontFamily: string; labelFontSize: number; labelBold: boolean; labelColor: string; labelUnits: string;
+    labelFontFamily: string; labelFontSize: number; labelBold: boolean; labelColor: string; labelUnits: string; nameBold: boolean; headerBold: boolean;
     costsAs: string; totalLabel: string; resultLabel: string; lossLabel: string;
     incomeColor: string; costColor: string; profitColor: string; lossColor: string;
     statusShow: boolean; statusEquation: boolean;
+    smCols: number; smGap: number; smScale: string; smTitleFontFamily: string; smTitleSize: number; smTitleColor: string; smTitleBold: boolean;
+    smTitleAlign: string; smBackground: string; smBorder: boolean; smBorderColor: string;
     hcMode: string; a11yFocusColor: string; a11yFocusWidth: number; minTextSize: number;
     background: string;
 }
@@ -108,11 +114,14 @@ const DEFAULTS: Settings = {
     // Cintas al 38 % con el color del origen (SPEC §3: 35–40 %); en balance, por signo.
     flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto", flowMinWidth: 0,
     labels: true, labelContent: "all", flowLabels: true, flowContent: "value", headers: true,
-    labelFontFamily: FONT_STACK, labelFontSize: TEXT_DEFAULTS.dataLabel, labelBold: false, labelColor: "", labelUnits: "auto",
+    labelFontFamily: FONT_STACK, labelFontSize: TEXT_DEFAULTS.dataLabel, labelBold: false, labelColor: "", labelUnits: "auto", nameBold: true, headerBold: true,
     // IBCS: ingresos neutros, costes en rojo, resultado en verde (o rojo si es pérdida).
     costsAs: "negative", totalLabel: "", resultLabel: "", lossLabel: "",
     incomeColor: "#6B7785", costColor: "#C4314B", profitColor: "#1E8C4E", lossColor: "#C4314B",
     statusShow: true, statusEquation: true,
+    // Escala común por defecto (SPEC §7): el mismo grosor es el mismo valor en todos los paneles.
+    smCols: 0, smGap: 12, smScale: "shared", smTitleFontFamily: FONT_STACK, smTitleSize: TEXT_DEFAULTS.smTitle, smTitleColor: "", smTitleBold: true,
+    smTitleAlign: "left", smBackground: "", smBorder: false, smBorderColor: "#E1DFDD",
     hcMode: "auto", a11yFocusColor: "#1F4E80", a11yFocusWidth: 2, minTextSize: TEXT_DEFAULTS.minText,
     background: "",
 };
@@ -128,10 +137,14 @@ const PROPS: Record<keyof Settings, [string, string]> = {
     arrows: ["flows", "arrows"], flowMinWidth: ["flows", "minWidth"],
     labels: ["labels", "show"], labelContent: ["labels", "content"], flowLabels: ["labels", "flowLabels"], flowContent: ["labels", "flowContent"],
     headers: ["labels", "headers"], labelFontFamily: ["labels", "fontFamily"], labelFontSize: ["labels", "fontSize"], labelBold: ["labels", "bold"],
-    labelColor: ["labels", "color"], labelUnits: ["labels", "units"],
+    labelColor: ["labels", "color"], labelUnits: ["labels", "units"], nameBold: ["labels", "nameBold"], headerBold: ["labels", "headerBold"],
     costsAs: ["balance", "costsAs"], totalLabel: ["balance", "totalLabel"], resultLabel: ["balance", "resultLabel"], lossLabel: ["balance", "lossLabel"],
     incomeColor: ["balance", "incomeColor"], costColor: ["balance", "costColor"], profitColor: ["balance", "profitColor"], lossColor: ["balance", "lossColor"],
     statusShow: ["status", "show"], statusEquation: ["status", "equation"],
+    smCols: ["smallMultiples", "columns"], smGap: ["smallMultiples", "gap"], smScale: ["smallMultiples", "scale"],
+    smTitleFontFamily: ["smallMultiples", "titleFontFamily"], smTitleSize: ["smallMultiples", "titleSize"], smTitleColor: ["smallMultiples", "titleColor"],
+    smTitleBold: ["smallMultiples", "titleBold"], smTitleAlign: ["smallMultiples", "titleAlign"], smBackground: ["smallMultiples", "background"],
+    smBorder: ["smallMultiples", "border"], smBorderColor: ["smallMultiples", "borderColor"],
     hcMode: ["accessibility", "highContrast"], a11yFocusColor: ["accessibility", "focusColor"], a11yFocusWidth: ["accessibility", "focusWidth"],
     minTextSize: ["accessibility", "minTextSize"],
     background: ["background", "color"],
@@ -225,6 +238,14 @@ function contrastRatio(a: string, b: string): number {
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 /** El color elegido si se lee (≥ 4,5:1) sobre el fondo; si no, blanco o casi negro. */
+/** Color que se ve: `c` con opacidad `a` sobre `bg` (para elegir texto claro u oscuro encima de una cinta). */
+function mixHex(c: string, bg: string, a: number): string {
+    const x = hexToRgb(c), y = hexToRgb(bg);
+    if (!x || !y) return bg;
+    const h = (v: number) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0");
+    return "#" + [0, 1, 2].map(i => h(x[i] * a + y[i] * (1 - a))).join("");
+}
+
 function readableInk(chosen: string, bg: string): string {
     if (!hexToRgb(bg)) return chosen || "#252423";
     if (chosen && hexToRgb(chosen) && contrastRatio(chosen, bg) >= 4.5) return chosen;
@@ -238,6 +259,7 @@ interface Item { key: string; ids: ISelectionId[]; node?: MNode; link?: MLink; }
 interface ProFeature { id: string; label: string; }
 interface HC { on: boolean; fg: string; bg: string; sel: string; }
 type Tier = "s" | "m" | "l";
+interface Panel { name: string; pfx: string; model: Model; lay: LayoutOut | null; }
 
 // ─── Visual ───────────────────────────────────────────────────────────────────
 
@@ -274,6 +296,10 @@ export class Visual implements IVisual {
     private expandedGroups = new Set<string>();
     private collapsedDown = new Set<string>();
     private grp: GroupOut | null = null;
+    /** Small multiples (Pro): un modelo por valor del rol Small multiples, con claves de nodo prefijadas («P3\u0002…»). */
+    private panels: Panel[] = [];
+    private panelTotal = 0;
+    private nWide = 0;
     /**
      * Estado guardado: se aplica solo cuando llega del informe uno distinto del último visto y que no escribimos nosotros
      * (si no, el repintado del clic, con el update() anterior, deshacía el propio clic).
@@ -495,6 +521,7 @@ export class Visual implements IVisual {
         const out: ProFeature[] = [];
         if (PRO_STYLES.indexOf(this.s.template) >= 0) out.push({ id: "style", label: this.t("Feat_style", "style templates") });
         if (this.s.groupMode === "field" && this.roleBound("nodeGroup")) out.push({ id: "nodeGroup", label: this.t("Feat_nodeGroup", "group nodes by field") });
+        if (this.roleBound("panel")) out.push({ id: "panel", label: this.t("Feat_panel", "small multiples") });
         return out;
     }
 
@@ -644,14 +671,15 @@ export class Visual implements IVisual {
             mode: s.groupMode, pct: clamp(s.groupPct, 0, 50), topN: Math.round(clamp(s.groupTopN, 0, 1000)),
             label: String(s.groupLabel || "").trim() || this.t("UI_Other", "Other"), fromLabel: this.t("UI_From", "From"),
             expanded: this.expandedGroups, collapsed: this.collapsedDown };
-        const grp = this.mode === "stages" ? groupStages(n, stageCols.length, valueOf, stageF, gOpts)
-            : this.mode === "pairs" ? groupPairs(n, valueOf, srcF, tgtF, gOpts)
-            : groupBalance(n, valueOf, conceptF, s.costsAs === "positive", gOpts);
-        this.grp = grp;
+        // Un panel de small multiples es el mismo cálculo con las filas de los demás paneles a nulo (no cuentan).
+        const build = (val: (i: number) => number | null, hl: ((i: number) => number | null) | null): { grp: GroupOut; model: Model } => {
+        const grp = this.mode === "stages" ? groupStages(n, stageCols.length, val, stageF, gOpts)
+            : this.mode === "pairs" ? groupPairs(n, val, srcF, tgtF, gOpts)
+            : groupBalance(n, val, conceptF, s.costsAs === "positive", gOpts);
         const model = buildModel({
             mode: this.mode, n,
-            value: valueOf,
-            highlight: hls ? (i => this.num(hls[i])) : null,
+            value: val,
+            highlight: hl,
             src: grp.src ?? srcF,
             tgt: grp.tgt ?? tgtF,
             stage: grp.stage ?? stageF,
@@ -666,6 +694,11 @@ export class Visual implements IVisual {
                 loss: String(s.lossLabel || "").trim() || this.t("UI_Loss", "Loss"),
             },
         });
+        return { grp, model };
+        };
+        const built = build(valueOf, hls ? (i => this.num(hls[i])) : null);
+        const grp = built.grp, model = built.model;
+        this.grp = grp;
         this.model = model;
         if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
         else if (this.mode === "balance") {
@@ -707,6 +740,11 @@ export class Visual implements IVisual {
         for (const nd of model.nodes) {
             const sel = nodeCols(nd).map(([c, r]) => idOf([c], r));
             if (sel.length) nodeSelector.set(nd.key, (sel[0] as any).getSelector?.());
+        }
+        const panelCol = byRole("panel")[0];
+        const usePanels = !!panelCol && this.proActive;
+        const addItems = (model: Model) => {
+        for (const nd of model.nodes) {
             const synthetic = this.mode === "balance" && nd.kind !== "income" && nd.kind !== "cost";
             const rows = this.mode === "pairs" ? nd.srcRows.concat(nd.tgtRows) : nd.rows;
             this.addItem("n:" + nd.key, synthetic ? [] : idsOfRows(rows), { node: nd });
@@ -720,6 +758,8 @@ export class Visual implements IVisual {
             } else ids = idsOfRows(l.rows);
             this.addItem("l:" + l.key, ids, { link: l });
         }
+        };
+        if (!usePanels) addItems(model);
 
         // ── Colores: override por nodo > regla fx > color fijo > signo (balance) > hash del nombre sobre la paleta ──
         const look = this.computeLook();
@@ -795,6 +835,7 @@ export class Visual implements IVisual {
         // Franjas: la primera (o última) etapa de cada fila decide su color; la cinta conserva su grosor total.
         this.linkBands = new Map();
         const bandBy = this.mode === "stages" && (s.flowColorBy === "first" || s.flowColorBy === "last") && !s.flowFill ? s.flowColorBy : "";
+        const colorLinks = (model: Model) => {
         const rowEnd = new Map<number, MNode>();
         if (bandBy) {
             for (const nd of model.nodes) for (const r of nd.rows) {
@@ -826,6 +867,38 @@ export class Visual implements IVisual {
                 }
             }
             this.linkColors.set(l.key, hc.on ? hc.fg : c);
+        }
+        };
+        if (!usePanels) colorLinks(model);
+
+        // ── Small multiples (Pro): un modelo por panel con los mismos colores (por clave y, si no, por nombre) ──
+        this.panels = []; this.panelTotal = 0;
+        if (usePanels) {
+            const names: string[] = [], rowsBy = new Map<string, Set<number>>();
+            for (let i = 0; i < n; i++) {
+                const p = lab(panelCol, i);
+                let set = rowsBy.get(p);
+                if (!set) { set = new Set(); rowsBy.set(p, set); names.push(p); }
+                set.add(i);
+            }
+            this.panelTotal = names.length;
+            const gray = hc.on ? hc.fg : (look?.grid ?? "#A19F9D");
+            names.slice(0, this.isPreview() ? PREVIEW_PANELS : MAX_PANELS).forEach((pname, pi) => {
+                const inP = rowsBy.get(pname);
+                const pb = build(i => (inP.has(i) ? valueOf(i) : null), hls ? (i => (inP.has(i) ? this.num(hls[i]) : null)) : null);
+                const pm = pb.model, pfx = "P" + pi + PSEP;
+                for (const nd of pm.nodes) {
+                    const own = this.colors.get(nd.key);
+                    const c = own ?? (pb.grp.groups.has(nd.key) || pb.grp.from.has(nd.key) ? gray : (hc.on ? hc.fg : palColor(nd)));
+                    nd.key = pfx + nd.key;
+                    this.colors.set(nd.key, c);
+                }
+                for (const l of pm.links) { l.key = pfx + l.key; l.s = pfx + l.s; l.t = pfx + l.t; }
+                pm.byKey = new Map(pm.nodes.map(nd => [nd.key, nd] as [string, MNode]));
+                addItems(pm);
+                colorLinks(pm);
+                this.panels.push({ name: pname, pfx, model: pm, lay: null });
+            });
         }
         this.nodeSelector = nodeSelector;
         this.hasData = model.nodes.length > 0 && model.links.length > 0;
@@ -976,21 +1049,20 @@ export class Visual implements IVisual {
     }
 
     /** Total de cada columna (solo nodos reales): base del «% de la etapa» y de las cabeceras. */
-    private colTotals(): number[] {
-        const m = this.model;
+    private colTotals(m: Model = this.model): number[] {
         const tot = new Array(m.ncol).fill(0);
         for (const nd of m.nodes) tot[nd.col] += nd.size;
         return tot;
     }
 
-    private nodeLines(nd: MNode, colTot: number[], content: string): [string, string] {
+    private nodeLines(nd: MNode, colTot: number[], content: string, m: Model = this.model): [string, string] {
         const fmt = this.nodeFmt.get(nd.key);
         const v = this.fmtShort(nd.size, fmt);
         const share = colTot[nd.col] > 0 ? nd.size / colTot[nd.col] : 0;
         if (content === "name") return [nd.name, ""];
         if (content === "value") return [nd.name, v];
         // Único nodo de su columna: el % siempre sería 100 % y no dice nada (prueba Desktop 07-12, Devoluciones).
-        const alone = this.model.nodes.reduce((n, x) => n + (x.col === nd.col ? 1 : 0), 0) <= 1;
+        const alone = m.nodes.reduce((n, x) => n + (x.col === nd.col ? 1 : 0), 0) <= 1;
         // Cuota no nula que redondea a 0 %: «<1 %» (un 0 % junto a un nodo visible parece un error).
         const pc = share > 0 && share < 0.005 ? "<" + this.pct(0.01) : this.pct(share);
         return [nd.name, alone ? v : v + " · " + pc];
@@ -999,15 +1071,84 @@ export class Visual implements IVisual {
     private render(s: Settings, W: number, H: number): void {
         this.clearSvg();
         this.drawNotes = [];
+        this.nWide = 0;
         this.svg.setAttribute("width", String(W));
         this.svg.setAttribute("height", String(H));
-        const m = this.model;
+        // Orden guardado: Custom (arrastre) o Lock layout. Al encender Lock layout se guarda el orden que se ve en ese momento.
+        const useSaved = s.nodeOrder === "custom" || s.lockLayout;
+        const relock = s.lockLayout && s.nodeOrder !== "custom" &&
+            (this.prevLock === false || (this.prevOrder !== null && this.prevOrder !== s.nodeOrder));
+        const saved = useSaved && !relock ? this.savedKeys(s) : null;
+        this.prevLock = s.lockLayout;
+        this.prevOrder = s.nodeOrder;
+        if (!this.panels.length) {
+            const lay = this.renderOne(s, this.svg, W, H, this.model, this.tier, { saved, single: true });
+            this.lay = lay;
+            if (useSaved && (!saved || !saved.length)) this.storeOrder(this.orderOf(lay), true);
+        } else this.renderPanels(s, W, H, saved, useSaved);
+        if (this.nWide) this.drawNotes.push(this.t("UI_Widened", "Flows drawn wider than their value:") + " " + this.nWide);
+    }
+
+    /**
+     * Small multiples (SPEC §7): rejilla de paneles con el mismo orden de nodos (el del diagrama con todas las filas) y los
+     * mismos colores; escala común por defecto (el mismo grosor es el mismo valor en todos). Sin arrastre ni botones de
+     * agrupar dentro de los paneles: el orden y el plegado se deciden en el diagrama sin paneles.
+     */
+    private renderPanels(s: Settings, W: number, H: number, saved: string[] | null, useSaved: boolean): void {
+        const P = this.panels, n = P.length;
         const hc = this.hc();
-        const tier = this.tier;
+        const gap = clamp(s.smGap, 0, 60);
+        const autoCols = Math.max(1, Math.round(Math.sqrt(n * (W / Math.max(1, H)))));
+        const cols = Math.max(1, Math.min(n, s.smCols > 0 ? Math.round(s.smCols) : autoCols));
+        const rows = Math.ceil(n / cols);
+        const cw = Math.max(40, (W - gap * (cols - 1)) / cols), ch = Math.max(40, (H - gap * (rows - 1)) / rows);
+        const tf = this.fz(s.smTitleSize), tfam = this.fam(s.smTitleFontFamily);
+        const th = Math.ceil(tf * 1.3) + 4;
+        const ph = Math.max(30, ch - th);
+        const tier: Tier = cw < 420 || ph < 260 ? "s" : (cw >= 900 && ph >= 500 ? "l" : "m");
+        // Orden común: el del diagrama con todas las filas, con el orden guardado si lo hay.
+        const ulay = this.renderOne(s, null, cw, ph, this.model, tier, { saved, single: false, dry: true });
+        if (useSaved && (!saved || !saved.length)) this.storeOrder(this.orderOf(ulay), true);
+        const order = this.orderOf(ulay);
+        const savedOf = (p: Panel) => order.map(k => p.pfx + k);
+        let k: number | undefined;
+        if (s.smScale !== "independent") {
+            const ks = P.filter(p => p.model.links.length).map(p => this.renderOne(s, null, cw, ph, p.model, tier, { saved: savedOf(p), single: false, dry: true }).k).filter(x => x > 0);
+            if (ks.length) k = Math.min(...ks);
+        }
+        const ink = s.smTitleColor || this.inkMain();
+        P.forEach((p, pi) => {
+            const x = (pi % cols) * (cw + gap), y = Math.floor(pi / cols) * (ch + gap);
+            const g = this.el("g", { class: "tcsk-panel", "data-panel": pi, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` }, this.svg);
+            if (s.smBackground || s.smBorder) this.el("rect", { x: 0.5, y: 0.5, width: (cw - 1).toFixed(1), height: (ch - 1).toFixed(1), rx: 3,
+                fill: hc.on ? hc.bg : (s.smBackground || "none"), stroke: s.smBorder ? (hc.on ? hc.fg : s.smBorderColor) : "none", "stroke-width": 1, "pointer-events": "none" }, g);
+            this.subSelectable(g, "smallMultiples", this.t("Obj_smallMultiples", "Small multiples"), powerbi.visuals.SubSelectionStylesType.Shape);
+            const pad = s.smBorder || s.smBackground ? 6 : 2;
+            const title = this.el("text", { x: s.smTitleAlign === "center" ? (cw / 2).toFixed(1) : pad, y: (2 + tf).toFixed(1), "text-anchor": s.smTitleAlign === "center" ? "middle" : "start",
+                "font-size": tf, "font-family": tfam, "font-weight": s.smTitleBold ? 600 : 400, fill: hc.on ? hc.fg : ink, class: "tcsk-ptitle" }, g);
+            // Nunca «…»: si no cabe, se acorta por palabras y el nombre completo queda en el title.
+            let txt = p.name;
+            const room = cw - pad * 2;
+            while (txt.length > 1 && this.tw(txt, tf, tfam, s.smTitleBold) * 1.06 > room) txt = txt.slice(0, txt.lastIndexOf(" ") > 0 ? txt.lastIndexOf(" ") : txt.length - 1);
+            title.textContent = txt;
+            const tt = this.el("title", {}, title); tt.textContent = p.name;
+            const inner = this.el("g", { transform: `translate(0,${th})` }, g);
+            p.lay = p.model.links.length ? this.renderOne(s, inner, cw, ph, p.model, tier, { saved: savedOf(p), single: false, k }) : null;
+        });
+        if (this.panelTotal > n) this.drawNotes.push(this.isPreview()
+            ? this.t("UI_PreviewPanels", "Pro preview: first {0} of {1} panels.").replace("{0}", String(n)).replace("{1}", String(this.panelTotal))
+            : this.t("UI_PanelsShown", "Panels shown: {0} of {1}").replace("{0}", String(n)).replace("{1}", String(this.panelTotal)));
+        if (s.smScale === "independent") this.drawNotes.push(this.t("UI_OwnScale", "Each panel has its own scale"));
+    }
+
+    /** Un diagrama en `parent` (el SVG o un panel). dry: solo el layout, sin dibujar (escala y orden comunes). */
+    private renderOne(s: Settings, parent: SVGElement | null, W: number, H: number, m: Model, tier: Tier,
+                      o: { saved: string[] | null; single: boolean; k?: number; dry?: boolean }): LayoutOut {
+        const hc = this.hc();
         const lab = this.fz(s.labelFontSize);
         const fam = this.fam(s.labelFontFamily);
         const lineH = Math.ceil(lab * 1.25);
-        const colTot = this.colTotals();
+        const colTot = this.colTotals(m);
         const ink = this.inkMain(), dim = this.inkDim();
         const last = m.ncol - 1;
 
@@ -1022,28 +1163,29 @@ export class Visual implements IVisual {
         // Ancho con un 6 % + 2 px de margen: la fuente que pinta el SVG puede salir algo más ancha que la medida del canvas
         // (prueba Desktop 07-12: «3,49K · 30» recortado en el borde derecho).
         const safeW = (w: number) => w * 1.06 + 2;
+        const nb = s.nameBold;
         // Nombre que no cabe en una línea: se parte en dos por el espacio o guion que deja la línea más larga lo más corta
         // posible (nombres largos en alemán o finés a tamaño de informe; antes la etiqueta desaparecía). Nunca «…».
         const fitName = (a: string, maxW: number): string[] | null => {
-            if (safeW(this.tw(a, lab, fam, true)) <= maxW) return [a];
+            if (safeW(this.tw(a, lab, fam, nb)) <= maxW) return [a];
             let best: string[] | null = null, bestW = Infinity;
             for (let k = 1; k < a.length; k++) {
                 const ch = a[k - 1];
                 if (ch !== " " && ch !== "-" && ch !== "/") continue;
                 const l1 = a.slice(0, k).trim(), l2 = a.slice(k).trim();
                 if (!l1 || !l2) continue;
-                const w = Math.max(safeW(this.tw(l1, lab, fam, true)), safeW(this.tw(l2, lab, fam, true)));
+                const w = Math.max(safeW(this.tw(l1, lab, fam, nb)), safeW(this.tw(l2, lab, fam, nb)));
                 if (w < bestW) { bestW = w; best = [l1, l2]; }
             }
             return best && bestW <= maxW ? best : null;
         };
         const cap = W * (tier === "s" ? 0.3 : 0.26);
         const labelW = (nd: MNode) => {
-            const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
+            const [a, b] = this.nodeLines(nd, colTot, s.labelContent, m);
             const f = fitName(a, cap - 8);
             if (!f) return Infinity;
             const wb = twoLines && b ? safeW(this.tw(b, lab, fam, s.labelBold)) : 0;
-            return Math.max(...f.map(x => safeW(this.tw(x, lab, fam, true))), wb + 8 <= cap ? wb : 0);
+            return Math.max(...f.map(x => safeW(this.tw(x, lab, fam, nb))), wb + 8 <= cap ? wb : 0);
         };
         let left = 4, right = 4;
         if (s.labels) {
@@ -1055,22 +1197,14 @@ export class Visual implements IVisual {
         const nodeW = s.nodeWidth > 0 ? clamp(s.nodeWidth, 2, 40) : (tier === "s" ? 7 : tier === "m" ? 12 : 14);
         const gap = s.nodeGap > 0 ? clamp(s.nodeGap, 1, 60) : (tier === "s" ? 4 : tier === "m" ? 10 : 14);
         const area: Rect = { x: left, y: top, w: Math.max(20, W - left - right), h: Math.max(20, H - top - bottom) };
-        // Orden guardado: Custom (arrastre) o Lock layout. Al encender Lock layout se guarda el orden que se ve en ese momento.
-        const useSaved = s.nodeOrder === "custom" || s.lockLayout;
-        const relock = s.lockLayout && s.nodeOrder !== "custom" &&
-            (this.prevLock === false || (this.prevOrder !== null && this.prevOrder !== s.nodeOrder));
-        const saved = useSaved && !relock ? this.savedKeys(s) : null;
-        this.prevLock = s.lockLayout;
-        this.prevOrder = s.nodeOrder;
         const lay = layout(
             m.nodes.map(nd => ({ key: nd.key, col: nd.col, size: nd.size, first: nd.first, name: nd.name })),
             m.links.map(l => ({ key: l.key, s: l.s, t: l.t, value: l.value, back: l.back, self: l.self })),
-            area, { order: s.nodeOrder, nodeW, gap, lanePad: 4, saved });
-        this.lay = lay;
-        if (useSaved && (!saved || !saved.length)) this.storeOrder(this.orderOf(lay), true);
+            area, { order: s.nodeOrder, nodeW, gap, lanePad: 4, saved: o.saved, k: o.k });
+        if (o.dry || !parent) return lay;
 
         // ── Cintas ──
-        const flowsG = this.el("g", { class: "tcsk-flows" }, this.svg);
+        const flowsG = this.el("g", { class: "tcsk-flows" }, parent);
         this.subSelectable(flowsG, "flows", this.t("Obj_flows", "Flows"), powerbi.visuals.SubSelectionStylesType.Shape);
         const op = clamp(s.flowOpacity, 5, 100) / 100;
         const curv = clamp(s.flowCurv, 0, 100) / 100 * 0.5 + 0.05;
@@ -1127,22 +1261,22 @@ export class Visual implements IVisual {
             }
             this.wireItem(grp, "l:" + l.key);
         }
-        if (nWide) this.drawNotes.push(this.t("UI_Widened", "Flows drawn wider than their value:") + " " + nWide);
+        this.nWide += nWide;
 
         // ── Nodos ──
-        const nodesG = this.el("g", { class: "tcsk-nodes" }, this.svg);
+        const nodesG = this.el("g", { class: "tcsk-nodes" }, parent);
         this.subSelectable(nodesG, "nodes", this.t("Obj_nodes", "Nodes"), powerbi.visuals.SubSelectionStylesType.Shape);
         const rx = s.nodeShape === "capsule" ? nodeW / 2 : s.nodeShape === "rounded" ? Math.min(4, nodeW / 2) : 1;
         const byCol: LNode[][] = Array.from({ length: m.ncol }, () => []);
         // Orden Custom: arrastre vertical dentro de la columna, solo editando (el autor fija el orden para todos).
-        const canDrag = s.nodeOrder === "custom" && this.isEditing() && this.canInteract && !this.formatMode;
+        const canDrag = o.single && s.nodeOrder === "custom" && this.isEditing() && this.canInteract && !this.formatMode;
         const gByKey = new Map<string, SVGGElement>();
         lay.nodes.forEach(n => { if (!n.dummy) byCol[n.col].push(n); });
         byCol.forEach(list => list.sort((a, b) => a.y - b.y));
         byCol.forEach((list, ci) => list.forEach((ln, ri) => {
             const nd = m.byKey.get(ln.key);
             const color = this.colors.get(nd.key);
-            const g = this.el("g", { "data-item": "n:" + nd.key, "data-ci": ci, "data-ri": ri, role: "option", tabindex: "-1", class: "tcsk-node" }, nodesG);
+            const g = this.el("g", { "data-item": "n:" + nd.key, "data-ci": ci, "data-ri": ri, "data-pi": parent.closest?.(".tcsk-panel")?.getAttribute("data-panel") ?? "", role: "option", tabindex: "-1", class: "tcsk-node" }, nodesG);
             gByKey.set(nd.key, g);
             const h = Math.max(ln.h, 0.5);
             this.el("rect", { x: ln.x.toFixed(2), y: ln.y.toFixed(2), width: ln.w.toFixed(2), height: h.toFixed(2), rx: Math.min(rx, h / 2).toFixed(2),
@@ -1155,16 +1289,16 @@ export class Visual implements IVisual {
             // Hit area mínima para nodos muy finos (clic y hover posibles sin engordar el dibujo).
             if (ln.h < 6) this.el("rect", { x: ln.x.toFixed(2), y: (ln.y + ln.h / 2 - 3).toFixed(2), width: ln.w.toFixed(2), height: 6, fill: "transparent" }, g);
             if (canDrag) this.wireDrag(g, nd.key, ci, byCol);
-            const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
+            const [a, b] = this.nodeLines(nd, colTot, s.labelContent, m);
             g.setAttribute("aria-label", a + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (b && s.labelContent === "all" ? ", " + b.split(" · ")[1] : ""));
             this.wireItem(g, "n:" + nd.key);
         }));
-        if (!this.formatMode) this.drawBadges(nodesG, gByKey, lay, m.ncol - 1);
+        if (!this.formatMode && o.single) this.drawBadges(nodesG, gByKey, lay, m.ncol - 1);
 
         // ── Etiquetas de nodo: dos líneas fuera del nodo; nunca «…». Si chocan se desplazan (con línea guía) antes de
         // reducirse a una línea, y solo se quitan si ni así caben (prueba Desktop 07-12: Gastos financieros sin nombre).
         // Las etiquetas son zona sensible de su nodo: tooltip, clic y menú también sobre el nombre y las cifras.
-        const labG = this.el("g", { class: "tcsk-labels" }, this.svg);
+        const labG = this.el("g", { class: "tcsk-labels" }, parent);
         this.subSelectable(labG, "labels", this.t("Obj_labels", "Labels"), powerbi.visuals.SubSelectionStylesType.Text);
         if (s.labels) {
             const colSpan = m.ncol > 1 ? (lay.colX[1] - lay.colX[0]) - nodeW : W;
@@ -1178,7 +1312,7 @@ export class Visual implements IVisual {
                 const labs: Lab[] = [];
                 for (const ln of list) {
                     const nd = m.byKey.get(ln.key);
-                    const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
+                    const [a, b] = this.nodeLines(nd, colTot, s.labelContent, m);
                     const names = fitName(a, room);
                     if (!names) continue;
                     const info = twoLines && !!b && safeW(this.tw(b, lab, fam, s.labelBold)) <= room;
@@ -1214,7 +1348,7 @@ export class Visual implements IVisual {
                     }
                     x.names.forEach((nm, k) => {
                         const t1 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + k * lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
-                            "font-weight": 600, fill: ink }, g);
+                            "font-weight": nb ? 600 : 400, fill: ink }, g);
                         t1.textContent = nm;
                     });
                     if (x.info) {
@@ -1223,7 +1357,7 @@ export class Visual implements IVisual {
                         t2.textContent = x.b;
                     }
                     // Zona sensible: un rectángulo transparente del tamaño del texto (el texto solo responde sobre los trazos).
-                    const wMax = Math.max(...x.names.map(nm => this.tw(nm, lab, fam, true)), x.info ? this.tw(x.b, lab, fam, s.labelBold) : 0);
+                    const wMax = Math.max(...x.names.map(nm => this.tw(nm, lab, fam, nb)), x.info ? this.tw(x.b, lab, fam, s.labelBold) : 0);
                     this.el("rect", { x: (side === "left" ? x0 - wMax : x0).toFixed(1), y: x.y0.toFixed(1), width: wMax.toFixed(1), height: (x.lines * lineH).toFixed(1),
                         fill: "transparent", class: "tcsk-labhit" }, g);
                     if (!this.formatMode) this.wireItem(g, "n:" + nd.key);
@@ -1234,10 +1368,11 @@ export class Visual implements IVisual {
         // ── Etiquetas de flujo: junto al destino, dentro de la banda (allí las cintas llegan apiladas y no se cruzan; en el
         // centro se amontonaban, prueba Desktop 07-12). Regla de cabida: cabe en el grosor y en medio tramo; nunca «…» ──
         if (s.flowLabels && tier !== "s") {
-            const fG = this.el("g", { class: "tcsk-flowlabels", "pointer-events": "none" }, this.svg);
+            const fG = this.el("g", { class: "tcsk-flowlabels", "pointer-events": "none" }, parent);
             const total = colTot[0] || 1;
             const placed: Rect[] = [];
             const fl = lab;
+            const bgc = this.pageBg();
             const cands = m.links.filter(l => !l.back && !l.self).sort((a, b) => b.value - a.value);
             for (const l of cands) {
                 if (tier === "m" && l.value / total < 0.08) continue;
@@ -1247,21 +1382,25 @@ export class Visual implements IVisual {
                 const sn = m.byKey.get(l.s);
                 const v = this.fmtShort(l.value, this.fmtOfRowsCached(l));
                 const txt = s.flowContent === "both" && sn.outV > 0 ? v + " · " + this.pct(l.value / sn.outV) : v;
-                const w = this.tw(txt, fl, fam, false) * 1.06 + 2;
+                const w = this.tw(txt, fl, fam, s.labelBold) * 1.06 + 2;
                 if (w + 8 > (b.x - a.x) / 2) continue;
                 const xr = b.x - 4, cyL = b.y + g.th / 2;
                 const r: Rect = { x: xr - w - 3, y: cyL - fl * 0.65, w: w + 6, h: fl * 1.3 };
                 if (placed.some(p => p.x < r.x + r.w && r.x < p.x + p.w && p.y < r.y + r.h && r.y < p.y + p.h)) continue;
                 placed.push(r);
+                // Sin reborde (prueba Desktop 08-12: el halo blanco o negro ensuciaba los números). El texto se pinta en
+                // blanco o negro según el color de la cinta sobre el fondo; el color elegido en Labels, si se lee bien ahí.
+                const under = mixHex(this.linkColors.get(l.key) || bgc, bgc, hlOn ? op * 0.4 : op);
+                const fill = hc.on ? hc.fg : readableInk(s.labelColor, under);
                 const t = this.el("text", { x: xr.toFixed(1), y: (cyL + fl * 0.35).toFixed(1), "text-anchor": "end", "font-size": fl, "font-family": fam,
-                    fill: ink, stroke: this.pageBg(), "stroke-width": 2.5, "stroke-opacity": 0.75, "paint-order": "stroke", class: "tcsk-flowlabel" }, fG);
+                    "font-weight": s.labelBold ? 600 : 400, fill, class: "tcsk-flowlabel" }, fG);
                 t.textContent = txt;
             }
         }
 
         // ── Cabeceras ──
         if (headOn) {
-            const hG = this.el("g", { class: "tcsk-headers" }, this.svg);
+            const hG = this.el("g", { class: "tcsk-headers" }, parent);
             const hf = lab;
             const totals = this.mode !== "pairs";
             const items: { ci: number; txtFull: string; txtShort: string; x: number; anchor: string }[] = [];
@@ -1280,7 +1419,7 @@ export class Visual implements IVisual {
             // Cada cabecera se desplaza contra los bordes del visual si no cabe en su sitio (con pérdida, «Income and loss ·
             // total» no cabía sobre el margen izquierdo y se perdía el total); se pinta siempre anclada al inicio.
             const boxes = (useFull: boolean) => items.map(it => {
-                const w = this.tw(useFull ? it.txtFull : it.txtShort, hf, fam, true) * 1.06 + 2;
+                const w = this.tw(useFull ? it.txtFull : it.txtShort, hf, fam, s.headerBold) * 1.06 + 2;
                 let x0 = it.anchor === "end" ? it.x - w : it.anchor === "start" ? it.x : it.x - w / 2;
                 x0 = Math.max(2, Math.min(x0, W - w - 2));
                 return { x0, x1: x0 + w };
@@ -1291,7 +1430,7 @@ export class Visual implements IVisual {
             if (useFull !== null) {
                 const bx = useFull ? bFull : bShort;
                 for (const [ix, it] of items.entries()) {
-                    const t = this.el("text", { x: bx[ix].x0.toFixed(1), y: (3 + hf).toFixed(1), "text-anchor": "start", "font-size": hf, "font-family": fam, "font-weight": 600,
+                    const t = this.el("text", { x: bx[ix].x0.toFixed(1), y: (3 + hf).toFixed(1), "text-anchor": "start", "font-size": hf, "font-family": fam, "font-weight": s.headerBold ? 600 : 400,
                         fill: dim, "data-head": it.ci, class: "tcsk-head" }, hG);
                     t.textContent = useFull ? it.txtFull : it.txtShort;
                     t.addEventListener("click", (e) => {
@@ -1303,6 +1442,7 @@ export class Visual implements IVisual {
                 }
             }
         }
+        return lay;
     }
 
     // ── Agrupar y plegar (NET07/08) ───────────────────────────────────────────
@@ -1524,8 +1664,7 @@ export class Visual implements IVisual {
         if (!this.proActive && wanted.length && !this.isEditing())
             msgs.push(this.t("UI_ReadingFree", "Pro features not applied in reading view:") + " " + wanted.map(w => w.label).join(", "));
         if (this.isEditing() && !this.formatMode) {
-            const later = [["comparison", "Role_comparison", "Comparison (Pro)"],
-                ["panel", "Role_panel", "Small multiples (Pro)"], ["conceptGroup", "Role_conceptGroup", "Concept group (Pro)"]]
+            const later = [["comparison", "Role_comparison", "Comparison (Pro)"], ["conceptGroup", "Role_conceptGroup", "Concept group (Pro)"]]
                 .filter(([r]) => this.roleBound(r)).map(([, k, fb]) => this.t(k, fb));
             if (later.length) msgs.push(this.t("UI_NotYet", "Not used yet in this version:") + " " + later.join(", "));
         }
@@ -1597,22 +1736,37 @@ export class Visual implements IVisual {
         }
     }
 
+    /** Panel de small multiples al que pertenece una clave de nodo o de cinta (sin el «n:»/«l:»), o null. */
+    private panelOf(key: string): Panel | null {
+        const i = key.indexOf(PSEP);
+        if (i < 0 || key[0] !== "P") return null;
+        return this.panels[Number(key.slice(1, i))] ?? null;
+    }
+
+    private panelField(): string {
+        return this.lastDv?.categorical?.categories?.find(c => c.source.roles?.["panel"])?.source.displayName || this.t("Role_panel", "Small multiples");
+    }
+
+    private modelOf(key: string): Model | null { return this.panelOf(key)?.model ?? this.model; }
+
     /** Región viva: «Channel → Online, 1,2 M, 44 % of Channel». */
     private liveText(key: string): string {
         const it = this.items.get(key);
         const nd = it?.node;
         if (!nd) return "";
         const colName = this.colNames[this.mode === "pairs" ? (nd.col === 0 ? 0 : 1) : nd.col] || "";
-        const tot = this.colTotals()[nd.col];
+        const tot = this.colTotals(this.modelOf(nd.key))[nd.col];
+        const pn = this.panelOf(nd.key);
         const share = tot > 0 ? this.pct(nd.size / tot) : "";
-        return (colName ? colName + " → " : "") + nd.name + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (share ? ", " + share + (colName ? " " + this.t("UI_Of", "of") + " " + colName : "") : "");
+        return (pn ? pn.name + ": " : "") + (colName ? colName + " → " : "") + nd.name + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (share ? ", " + share + (colName ? " " + this.t("UI_Of", "of") + " " + colName : "") : "");
     }
 
     /** Teclado: una parada de Tab; ↑/↓ nodos en la etapa, ←/→ entre etapas; Enter selecciona, Ctrl+Enter suma, Shift+F10 menú. */
     private onKey(e: KeyboardEvent, g: SVGGElement, key: string): void {
         this.keyboardNav = true;
         const ci = Number(g.getAttribute("data-ci")), ri = Number(g.getAttribute("data-ri"));
-        const all = Array.from(this.svg.querySelectorAll<SVGGElement>("g.tcsk-node"));
+        const pi = g.getAttribute("data-pi") || "";
+        const all = Array.from(this.svg.querySelectorAll<SVGGElement>("g.tcsk-node")).filter(x => (x.getAttribute("data-pi") || "") === pi);
         const go = (target: SVGGElement | undefined) => {
             if (!target) return;
             all.forEach(x => x.setAttribute("tabindex", x === target ? "0" : "-1"));
@@ -1720,9 +1874,11 @@ export class Visual implements IVisual {
 
     private showTooltip(key: string, x: number, y: number): void {
         const it = this.items.get(key);
-        const m = this.model;
+        const m = this.modelOf(key.slice(2));
         if (!it || !m) return;
         const items: powerbi.extensibility.VisualTooltipDataItem[] = [];
+        const pn = this.panelOf(key.slice(2));
+        if (pn) items.push({ displayName: this.panelField(), value: pn.name });
         const tipsFor = (rows: number[]) => {
             // Las medidas de tooltip no son aditivas: solo si el item es una sola fila.
             if (rows.length !== 1) return;
@@ -1739,7 +1895,7 @@ export class Visual implements IVisual {
             const colName = this.mode === "pairs" ? "" : this.colNames[nd.col];
             items.push({ displayName: colName || this.t("UI_Node", "Node"), value: nd.name, color: this.colors.get(nd.key) } as any);
             items.push({ displayName: this.measureName, value: f(nd.size) });
-            const tot = this.colTotals()[nd.col];
+            const tot = this.colTotals(m)[nd.col];
             if (tot > 0) items.push({ displayName: this.t("UI_ShareStage", "% of stage"), value: this.pct(nd.size / tot, 1) });
             if (nd.inV > 0 && nd.outV > 0) {
                 items.push({ displayName: this.t("UI_Inflow", "Inflow"), value: f(nd.inV) });
@@ -1783,7 +1939,8 @@ export class Visual implements IVisual {
         if (this.hoverKey === key) return;
         this.hoverKey = key;
         this.svg.querySelectorAll(".tcsk-trace").forEach(e => e.parentNode.removeChild(e));
-        const m = this.model, lay = this.lay;
+        const pn = key ? this.panelOf(key.slice(2)) : null;
+        const m = pn ? pn.model : this.model, lay = pn ? pn.lay : this.lay;
         if (!m || !lay || !key || this.formatMode) { this.paint(); return; }
         const it = this.items.get(key);
         if (!it) { this.paint(); return; }
@@ -1815,7 +1972,7 @@ export class Visual implements IVisual {
             });
         });
         this.svg.querySelectorAll<SVGGElement>("g.tcsk-node").forEach(g => g.setAttribute("opacity", nodesOn.has((g.getAttribute("data-item") || "").slice(2)) ? "1" : "0.35"));
-        const flowsG = this.svg.querySelector(".tcsk-flows");
+        const flowsG = pn ? this.svg.querySelector(`.tcsk-panel[data-panel="${this.panels.indexOf(pn)}"] .tcsk-flows`) : this.svg.querySelector(".tcsk-flows");
         const geomBy = new Map(lay.links.map(g => [g.key, g] as [string, typeof lay.links[0]]));
         part.forEach((frac, lk) => {
             const g = geomBy.get(lk);
@@ -2057,6 +2214,7 @@ export class Visual implements IVisual {
     private static readonly FORMATO_RANGO: Record<string, [number, number]> = {
         "nodes.width": [0, 40], "nodes.gap": [0, 60], "flows.opacity": [5, 100], "flows.curvature": [0, 100], "flows.minWidth": [0, 20],
         "labels.fontSize": [6, 40],
+        "smallMultiples.columns": [0, 36], "smallMultiples.gap": [0, 60], "smallMultiples.titleSize": [6, 40],
     };
 
     /** Panel de copiar/pegar formato: solo en edición, fuera del modo formato y con interacciones. El clic persiste. */
@@ -2353,10 +2511,10 @@ export class Visual implements IVisual {
                 control: { type: powerbi.visuals.FormattingComponent.Dropdown, properties: { descriptor: d(obj, prop), value: list.find(x => x.value === v) ?? list[0], items: list } as any } };
         };
         /** Fuente con el control de Power BI (FontPicker + tamaño en pt + negrita): norma de tipografía de la cartera. */
-        const font = (obj: string, family: string, size: number, bold?: boolean) => {
-            const props: any = { fontFamily: { descriptor: d(obj, "fontFamily"), value: family || FONT_STACK }, fontSize: { descriptor: d(obj, "fontSize"), value: size } };
-            if (bold !== undefined) props.bold = { descriptor: d(obj, "bold"), value: bold };
-            return { uid: `${obj}_fontFamily`, displayName: T("UI_Font", "Font"), control: { type: powerbi.visuals.FormattingComponent.FontControl, properties: props } };
+        const font = (obj: string, family: string, size: number, bold?: boolean, names: [string, string, string] = ["fontFamily", "fontSize", "bold"], label?: [string, string]) => {
+            const props: any = { fontFamily: { descriptor: d(obj, names[0]), value: family || FONT_STACK }, fontSize: { descriptor: d(obj, names[1]), value: size } };
+            if (bold !== undefined) props.bold = { descriptor: d(obj, names[2]), value: bold };
+            return { uid: `${obj}_${names[0]}`, displayName: label ? T(label[0], label[1]) : T("UI_Font", "Font"), control: { type: powerbi.visuals.FormattingComponent.FontControl, properties: props } };
         };
         const descOf = (sl: any) => sl.control.type === powerbi.visuals.FormattingComponent.FontControl
             ? Object.keys(sl.control.properties).map(k => sl.control.properties[k].descriptor) : [sl.control.properties.descriptor];
@@ -2424,6 +2582,8 @@ export class Visual implements IVisual {
                 dd("labels", "flowContent", "Flow label content", s.flowContent, [["value", "Enum_fc_value", "Value"], ["both", "Enum_fc_both", "Value and % of source"]]),
                 tog("labels", "headers", "Stage headers", s.headers),
                 font("labels", s.labelFontFamily, s.labelFontSize, s.labelBold),
+                tog("labels", "nameBold", "Bold node names", s.nameBold),
+                tog("labels", "headerBold", "Bold stage headers", s.headerBold),
                 col("labels", "color", "Text color (empty = automatic)", s.labelColor),
                 dd("labels", "units", "Display units", s.labelUnits, [["auto", "Enum_un_auto", "Auto"], ["none", "Enum_un_none", "None"], ["thousands", "Enum_un_thousands", "Thousands"],
                     ["millions", "Enum_un_millions", "Millions"], ["billions", "Enum_un_billions", "Billions"]]),
@@ -2441,6 +2601,17 @@ export class Visual implements IVisual {
             card("status", "Status line", [
                 tog("status", "show", "Show", s.statusShow),
                 tog("status", "equation", "Balance equation", s.statusEquation),
+            ]),
+            card("smallMultiples", "Small multiples", [
+                num("smallMultiples", "columns", "Columns (0 = automatic)", s.smCols),
+                num("smallMultiples", "gap", "Space between panels", s.smGap),
+                dd("smallMultiples", "scale", "Scale", s.smScale, [["shared", "Enum_sc_shared", "Shared (same width = same value)"], ["independent", "Enum_sc_independent", "Each panel its own"]]),
+                font("smallMultiples", s.smTitleFontFamily, s.smTitleSize, s.smTitleBold, ["titleFontFamily", "titleSize", "titleBold"], ["Prop_smallMultiples_titleFontFamily", "Title font"]),
+                col("smallMultiples", "titleColor", "Title color (empty = automatic)", s.smTitleColor),
+                dd("smallMultiples", "titleAlign", "Title alignment", s.smTitleAlign, [["left", "Enum_al_left", "Left"], ["center", "Enum_al_center", "Center"]]),
+                col("smallMultiples", "background", "Panel background", s.smBackground),
+                tog("smallMultiples", "border", "Panel border", s.smBorder),
+                col("smallMultiples", "borderColor", "Panel border color", s.smBorderColor),
             ]),
             card("accessibility", "Accessibility", [
                 dd("accessibility", "highContrast", "High contrast", s.hcMode, [["auto", "Enum_hc_auto", "Automatic (Windows setting)"], ["on", "Enum_hc_on", "On"]]),

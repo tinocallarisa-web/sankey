@@ -38,7 +38,7 @@
   "Prop_accessibility_minTextSize": "Minimalny rozmiar tekstu",
   "Prop_background_color": "Kolor",
   "Prop_general_formatString": "Ciąg formatu",
-  "Prop_labels_bold": "Pogrubienie",
+  "Prop_labels_bold": "Pogrubione wartości",
   "Prop_labels_color": "Kolor tekstu (puste = automatycznie)",
   "Prop_labels_fontFamily": "Czcionka",
   "Prop_labels_fontSize": "Rozmiar tekstu",
@@ -58,5 +58,7 @@
   "UI_ProPreview": "Podgląd Pro",
   "UI_ReadingFree": "Funkcje Pro niezastosowane w widoku do odczytu:",
   "UI_Show": "Pokaż",
-  "UI_TextColor": "Kolor tekstu"
+  "UI_TextColor": "Kolor tekstu",
+  "Prop_labels_nameBold": "Pogrubione nazwy węzłów",
+  "Prop_labels_headerBold": "Pogrubione nagłówki etapów"
 }

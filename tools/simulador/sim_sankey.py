@@ -378,6 +378,40 @@ async def run(b):
     _, nr = await scene(b, "formato_lectura", d_bal(objects=FA), 900, 520, lic, view=0, extra=hay)
     check("formato: el panel no sale en lectura", nr == 0, str(nr))
 
+    # Etiquetas de flujo sin reborde, en blanco o negro según la cinta (prueba Desktop 08-12); negrita de nombres configurable.
+    FL = "() => Array.from(document.querySelectorAll('.tcsk-flowlabel')).map(t => ({ f: t.getAttribute('fill'), s: t.getAttribute('stroke') }))"
+    NW = "() => Array.from(document.querySelectorAll('.tcsk-label text')).slice(0, 1).map(t => t.getAttribute('font-weight'))[0]"
+    _, fl = await scene(b, "etiquetas_boardroom", d_stages(objects={"style": {"template": "boardroom"}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(FL))
+    check("etiquetas de flujo: sin reborde y en blanco o negro", fl and all(x["s"] is None and x["f"] in ("#FFFFFF", "#252423") for x in fl), str(fl[:4]))
+    _, w = await scene(b, "etiquetas_sin_negrita", d_stages(objects={"labels": {"nameBold": False}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(NW))
+    check("negrita de nombres: se puede quitar", w == "400", str(w))
+
+    # Small multiples (Pro): un panel por canal con Región → Familia; mismos colores; escala común.
+    def d_sm(**kw): return dv(ETAPAS, [("Región", "stages"), ("Familia", "stages"), ("Canal", "panel")], "Valor", **kw)
+    SM = """() => { const ps = Array.from(document.querySelectorAll('.tcsk-panel')); return { n: ps.length,
+        t: ps.map(p => p.querySelector('.tcsk-ptitle').firstChild.textContent),
+        h: ps.map(p => Array.from(p.querySelectorAll('g.tcsk-node[data-ci="0"] rect.tcsk-hit')).reduce((a, r) => a + parseFloat(r.getAttribute('height')), 0)),
+        c: ps.map(p => { const o = {}; p.querySelectorAll('g.tcsk-node').forEach(g => { const l = g.getAttribute('aria-label').split(',')[0]; o[l] = g.querySelector('rect').getAttribute('fill'); }); return o; }) }; }"""
+    tot = ETAPAS[ETAPAS["Valor"] > 0].groupby("Canal", sort=False)["Valor"].sum()
+    if MODE == "pro":
+        _, r = await scene(b, "sm_etapas", d_sm(), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SM))
+        same = all(r["c"][i].get(k) == r["c"][0].get(k) for i in range(1, r["n"]) for k in r["c"][0] if k in r["c"][i])
+        ratio = [r["h"][i] / max(1e-9, float(tot[r["t"][i]])) for i in range(r["n"])] if r["n"] else []
+        check("small multiples: un panel por canal, mismos colores por nombre", r["n"] == len(tot) and set(r["t"]) == set(tot.index) and same, f"{r['t']}")
+        check("small multiples: escala común (alto ∝ total del panel)", ratio and max(ratio) / min(ratio) < 1.02, str([round(x, 4) for x in ratio]))
+        _, r2 = await scene(b, "sm_independiente", d_sm(objects={"smallMultiples": {"scale": "independent"}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SM))
+        check("small multiples: escala independiente rellena cada panel", r2["n"] == r["n"] and max(r2["h"]) / min(r2["h"]) < 1.1, str([round(x) for x in r2["h"]]))
+        await scene(b, "sm_pequeno", d_sm(objects={"smallMultiples": {"border": True, "columns": 3}}), 600, 350, lic, view=1)
+        # Hover dentro de un panel: el rastreo se dibuja en ese panel.
+        async def hov(pg):
+            await pg.hover(".tcsk-panel[data-panel='1'] g.tcsk-node")
+            return await pg.evaluate("() => ({ p1: document.querySelectorAll(\".tcsk-panel[data-panel='1'] .tcsk-trace\").length, p0: document.querySelectorAll(\".tcsk-panel[data-panel='0'] .tcsk-trace\").length })")
+        _, hv = await scene(b, "sm_hover", d_sm(), 1200, 700, lic, view=1, extra=hov)
+        check("small multiples: el rastreo va al panel del nodo", hv["p1"] > 0 and hv["p0"] == 0, str(hv))
+    else:
+        nt, r = await scene(b, "sm_free_lectura", d_sm(), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(SM))
+        check("free lectura: sin paneles, Sankey entero y nota", r["n"] == 0 and "small multiples" in nt, nt)
+
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":
         async def wm(pg): return await pg.evaluate("() => getComputedStyle(document.querySelector('.tcviz-wm')).display")

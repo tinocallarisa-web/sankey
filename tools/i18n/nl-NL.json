@@ -37,7 +37,7 @@
   "Prop_accessibility_minTextSize": "Minimale tekstgrootte",
   "Prop_background_color": "Kleur",
   "Prop_general_formatString": "Notatietekenreeks",
-  "Prop_labels_bold": "Vet",
+  "Prop_labels_bold": "Waarden vet",
   "Prop_labels_color": "Tekstkleur (leeg = automatisch)",
   "Prop_labels_fontFamily": "Lettertype",
   "Prop_labels_fontSize": "Tekstgrootte",
@@ -58,5 +58,7 @@
   "UI_ReadingFree": "Pro-functies niet toegepast in leesweergave:",
   "UI_Show": "Tonen",
   "UI_TextColor": "Tekstkleur",
-  "UI_IncomeLoss": "Opbrengsten en verlies"
+  "UI_IncomeLoss": "Opbrengsten en verlies",
+  "Prop_labels_nameBold": "Knooppuntnamen vet",
+  "Prop_labels_headerBold": "Fasekoppen vet"
 }
