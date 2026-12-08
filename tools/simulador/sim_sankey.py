@@ -385,6 +385,10 @@ async def run(b):
     check("etiquetas de flujo: sin reborde y en blanco o negro", fl and all(x["s"] is None and x["f"] in ("#FFFFFF", "#252423") for x in fl), str(fl[:4]))
     _, w = await scene(b, "etiquetas_sin_negrita", d_stages(objects={"labels": {"nameBold": False}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(NW))
     check("negrita de nombres: se puede quitar", w == "400", str(w))
+    MID = """() => { const xs = Array.from(document.querySelectorAll('.tcsk-label')); const mid = xs.filter(g => g.getAttribute('data-label').startsWith('s1'));
+        return mid.map(g => Array.from(g.querySelectorAll('text')).map(t => t.getAttribute('fill')).join('/')); }"""
+    _, mid = await scene(b, "etiquetas_medio_oscuro", d_stages(objects={"style": {"template": "boardroom"}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(MID))
+    check("etapa intermedia: nombre y cifras en blanco sobre fondo oscuro", mid and all(x == "#FFFFFF/#FFFFFF" for x in mid), str(mid))
 
     # Small multiples (Pro): un panel por canal con Región → Familia; mismos colores; escala común.
     def d_sm(**kw): return dv(ETAPAS, [("Región", "stages"), ("Familia", "stages"), ("Canal", "panel")], "Valor", **kw)
@@ -400,6 +404,10 @@ async def run(b):
         check("small multiples: un panel por canal, mismos colores por nombre", r["n"] == len(tot) and set(r["t"]) == set(tot.index) and same, f"{r['t']}")
         check("small multiples: escala común (alto ∝ total del panel)", ratio and max(ratio) / min(ratio) < 1.02, str([round(x, 4) for x in ratio]))
         _, r2 = await scene(b, "sm_independiente", d_sm(objects={"smallMultiples": {"scale": "independent"}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SM))
+        FZ = "() => Math.max(...Array.from(document.querySelectorAll('.tcsk-label text')).map(t => parseFloat(t.getAttribute('font-size'))))"
+        _, f1 = await scene(b, "sm_letra_entero", d_stages(), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(FZ))
+        _, f6 = await scene(b, "sm_letra_paneles", dv(ETAPAS, [("Región", "stages"), ("Canal", "stages"), ("Familia", "panel")], "Valor"), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(FZ))
+        check("small multiples: la letra encoge con el panel", f6 < f1, f"entero={f1} paneles={f6}")
         check("small multiples: escala independiente rellena cada panel", r2["n"] == r["n"] and max(r2["h"]) / min(r2["h"]) < 1.1, str([round(x) for x in r2["h"]]))
         await scene(b, "sm_pequeno", d_sm(objects={"smallMultiples": {"border": True, "columns": 3}}), 600, 350, lic, view=1)
         # Hover dentro de un panel: el rastreo se dibuja en ese panel.

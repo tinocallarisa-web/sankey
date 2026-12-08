@@ -1105,6 +1105,11 @@ export class Visual implements IVisual {
         const tf = this.fz(s.smTitleSize), tfam = this.fam(s.smTitleFontFamily);
         const th = Math.ceil(tf * 1.3) + 4;
         const ph = Math.max(30, ch - th);
+        // Texto que encoge con el panel (norma 20-11), no con el visual entero (prueba Desktop 08-12: letra de página
+        // completa en paneles pequeños). El título se queda con la escala del visual.
+        const sc0 = this.sc;
+        this.sc = clamp(Math.min(cw / 760, ph / 440), 0.6, 1);
+        try {
         const tier: Tier = cw < 420 || ph < 260 ? "s" : (cw >= 900 && ph >= 500 ? "l" : "m");
         // Orden común: el del diagrama con todas las filas, con el orden guardado si lo hay.
         const ulay = this.renderOne(s, null, cw, ph, this.model, tier, { saved, single: false, dry: true });
@@ -1135,6 +1140,7 @@ export class Visual implements IVisual {
             const inner = this.el("g", { transform: `translate(0,${th})` }, g);
             p.lay = p.model.links.length ? this.renderOne(s, inner, cw, ph, p.model, tier, { saved: savedOf(p), single: false, k }) : null;
         });
+        } finally { this.sc = sc0; }
         if (this.panelTotal > n) this.drawNotes.push(this.isPreview()
             ? this.t("UI_PreviewPanels", "Pro preview: first {0} of {1} panels.").replace("{0}", String(n)).replace("{1}", String(this.panelTotal))
             : this.t("UI_PanelsShown", "Panels shown: {0} of {1}").replace("{0}", String(n)).replace("{1}", String(this.panelTotal)));
@@ -1336,6 +1342,14 @@ export class Visual implements IVisual {
                 for (const x of labs) {
                     const { ln, nd } = x;
                     const g = this.el("g", { class: "tcsk-label", "data-label": nd.key }, labG);
+                    // Etiqueta de una etapa intermedia: queda dentro del diagrama, encima de las cintas que salen del nodo. Nombre y
+                    // cifras en el mismo color que las etiquetas de flujo (blanco o negro según la cinta; prueba Desktop 08-12).
+                    let cName = ink, cInfo = dim;
+                    if (ci > 0 && ci < last) {
+                        const out = m.links.filter(l => l.s === nd.key && !l.back).sort((p, q) => q.value - p.value)[0];
+                        const under = mixHex((out && this.linkColors.get(out.key)) || this.colors.get(nd.key) || this.pageBg(), this.pageBg(), hlOn ? op * 0.4 : op);
+                        cName = cInfo = hc.on ? hc.fg : readableInk(s.labelColor, under);
+                    }
                     const edge = side === "left" ? ln.x : ln.x + ln.w;
                     const x0 = side === "left" ? edge - 5 : edge + 5;
                     const anchor = side === "left" ? "end" : "start";
@@ -1348,12 +1362,12 @@ export class Visual implements IVisual {
                     }
                     x.names.forEach((nm, k) => {
                         const t1 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + k * lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
-                            "font-weight": nb ? 600 : 400, fill: ink }, g);
+                            "font-weight": nb ? 600 : 400, fill: cName }, g);
                         t1.textContent = nm;
                     });
                     if (x.info) {
                         const t2 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + x.names.length * lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
-                            "font-weight": s.labelBold ? 600 : 400, fill: dim }, g);
+                            "font-weight": s.labelBold ? 600 : 400, fill: cInfo }, g);
                         t2.textContent = x.b;
                     }
                     // Zona sensible: un rectángulo transparente del tamaño del texto (el texto solo responde sobre los trazos).
