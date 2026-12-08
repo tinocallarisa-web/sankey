@@ -300,6 +300,8 @@ export class Visual implements IVisual {
     private panels: Panel[] = [];
     private panelTotal = 0;
     private nWide = 0;
+    /** Texto fuera de las tarjetas de los paneles (línea de estado): se lee contra el fondo del visual. */
+    private offCard = false;
     /**
      * Estado guardado: se aplica solo cuando llega del informe uno distinto del último visto y que no escribimos nosotros
      * (si no, el repintado del clic, con el update() anterior, deshacía el propio clic).
@@ -547,7 +549,12 @@ export class Visual implements IVisual {
         const hc = this.hc();
         if (hc.on) return hc.bg;
         // Fondo del visual: Transparent (se ve el informe) > color elegido en Background > el del estilo.
+        // Con small multiples el texto va sobre la tarjeta del panel: su fondo (Panel background o el del estilo).
         const lk = this.look();
+        if (this.panels.length && !this.offCard) {
+            const card = this.panelFill();
+            if (card) return card;
+        }
         if (!this.s.bgTransparent) {
             if (hexToRgb(this.s.background || "")) return this.s.background;
             if (lk) return lk.bg;
@@ -560,6 +567,13 @@ export class Visual implements IVisual {
         const fg = p?.foreground?.value;
         return hexToRgb(fg || "") && luminance(fg) > 0.5 ? "#201F1E" : "#FFFFFF";
     }
+    /** Fondo de la tarjeta de cada panel: Panel background, o el del estilo (Tino, 08-12: el estilo va en la tarjeta). */
+    private panelFill(): string {
+        const sb = this.effective().smBackground;
+        if (hexToRgb(sb || "")) return sb;
+        return this.look()?.bg ?? "";
+    }
+
     private inkMain(): string {
         const hc = this.hc();
         if (hc.on) return hc.fg;
@@ -1030,7 +1044,7 @@ export class Visual implements IVisual {
         // Background manda sobre el estilo; Transparent lo quita (prueba Desktop 08-12: el fondo crema del estilo se confundía
         // con el de los paneles y no había forma de quitarlo).
         this.root.style.background = hc.on ? hc.bg : this.s.bgTransparent ? "transparent"
-            : (this.s.background || (look ? (look.grad ?? look.bg) : "transparent"));
+            : (this.s.background || (look && !this.panels.length ? (look.grad ?? look.bg) : "transparent"));
         this.root.style.fontFamily = look?.font ?? FONT_STACK;
         // Texto que escala con el visual (norma 20-11): por encima de ~760×440, el tamaño elegido.
         this.sc = clamp(Math.min(vp.width / 760, vp.height / 440), 0.6, 1);
@@ -1145,10 +1159,11 @@ export class Visual implements IVisual {
         P.forEach((p, pi) => {
             const x = (pi % cols) * (cw + gap), y = Math.floor(pi / cols) * (ch + gap);
             const g = this.el("g", { class: "tcsk-panel", "data-panel": pi, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` }, this.svg);
-            if (s.smBackground || s.smBorder) this.el("rect", { x: 0.5, y: 0.5, width: (cw - 1).toFixed(1), height: (ch - 1).toFixed(1), rx: 3,
-                fill: hc.on ? hc.bg : (s.smBackground || "none"), stroke: s.smBorder ? (hc.on ? hc.fg : s.smBorderColor) : "none", "stroke-width": 1, "pointer-events": "none" }, g);
+            const fillP = this.panelFill();
+            if (fillP || s.smBorder) this.el("rect", { x: 0.5, y: 0.5, width: (cw - 1).toFixed(1), height: (ch - 1).toFixed(1), rx: 4,
+                fill: hc.on ? hc.bg : (fillP || "none"), stroke: s.smBorder ? (hc.on ? hc.fg : s.smBorderColor) : "none", "stroke-width": 1, "pointer-events": "none" }, g);
             this.subSelectable(g, "smallMultiples", this.t("Obj_smallMultiples", "Small multiples"), powerbi.visuals.SubSelectionStylesType.Shape);
-            const pad = s.smBorder || s.smBackground ? 6 : 2;
+            const pad = s.smBorder || fillP ? 6 : 2;
             const title = this.el("text", { x: s.smTitleAlign === "center" ? (cw / 2).toFixed(1) : pad, y: (2 + tf).toFixed(1), "text-anchor": s.smTitleAlign === "center" ? "middle" : "start",
                 "font-size": tf, "font-family": tfam, "font-weight": s.smTitleBold ? 600 : 400, fill: hc.on ? hc.fg : ink, class: "tcsk-ptitle" }, g);
             // Nunca «…»: si no cabe, se acorta por palabras y el nombre completo queda en el title.
@@ -1720,7 +1735,8 @@ export class Visual implements IVisual {
         this.noteEl.style.pointerEvents = this.tier === "s" ? "auto" : "none";
         this.noteEl.style.fontSize = this.fz(TEXT_DEFAULTS.note) + "px"; // tipografia: px (fz devuelve px desde pt)
         const hc = this.hc();
-        this.noteEl.style.color = hc.on ? hc.fg : this.inkDim();
+        this.offCard = true;
+        try { this.noteEl.style.color = hc.on ? hc.fg : this.inkDim(); } finally { this.offCard = false; }
     }
 
     /** Marca "Pro preview" común a la cartera: solo editando y sin licencia. */

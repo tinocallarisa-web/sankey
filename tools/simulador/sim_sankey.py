@@ -447,6 +447,9 @@ async def run(b):
         _, f6 = await scene(b, "sm_letra_paneles", dv(ETAPAS, [("Región", "stages"), ("Canal", "stages"), ("Familia", "panel")], "Valor"), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(FZ))
         check("small multiples: la letra encoge con el panel", f6 < f1, f"entero={f1} paneles={f6}")
         check("small multiples: escala independiente rellena cada panel", r2["n"] == r["n"] and max(r2["h"]) / min(r2["h"]) < 1.1, str([round(x) for x in r2["h"]]))
+        TARJ = "() => ({ bg: document.getElementById('host').firstElementChild.style.background, card: document.querySelector('.tcsk-panel rect').getAttribute('fill'), name: document.querySelector('.tcsk-label text').getAttribute('fill') })"
+        _, tj = await scene(b, "sm_estilo_tarjetas", d_sm(objects={"style": {"template": "boardroom"}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(TARJ))
+        check("small multiples: el fondo del estilo va en cada tarjeta, no en el visual", tj["bg"] in ("transparent", "") and tj["card"].lower() not in ("none", "#ffffff") and tj["name"] != "#252423", str(tj))
         await scene(b, "sm_pequeno", d_sm(objects={"smallMultiples": {"border": True, "columns": 3}}), 600, 350, lic, view=1)
         # Hover dentro de un panel: el rastreo se dibuja en ese panel.
         async def hov(pg):
