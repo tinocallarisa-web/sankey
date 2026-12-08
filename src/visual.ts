@@ -548,7 +548,14 @@ export class Visual implements IVisual {
         if (hc.on) return hc.bg;
         const lk = this.look();
         if (lk) return lk.bg;
-        return hexToRgb(this.s.background || "") ? this.s.background : "#FFFFFF";
+        if (hexToRgb(this.s.background || "")) return this.s.background;
+        // Sin fondo propio se ve el del informe. Si el tema lo da, ese; si no, un tema con texto claro es un tema oscuro
+        // (prueba Desktop 08-12: con tema oscuro el texto se forzaba a oscuro contra un blanco supuesto y no se veía).
+        const p: any = this.host.colorPalette;
+        const bg = p?.background?.value;
+        if (hexToRgb(bg || "")) return bg;
+        const fg = p?.foreground?.value;
+        return hexToRgb(fg || "") && luminance(fg) > 0.5 ? "#201F1E" : "#FFFFFF";
     }
     private inkMain(): string {
         const hc = this.hc();
@@ -560,7 +567,14 @@ export class Visual implements IVisual {
         const hc = this.hc();
         if (hc.on) return hc.fg;
         const p: any = this.host.colorPalette;
-        return this.look()?.axis ?? p?.foregroundNeutralSecondary?.value ?? "#605E5C";
+        const want = this.look()?.axis ?? p?.foregroundNeutralSecondary?.value ?? "#605E5C";
+        // El gris secundario del tema también tiene que leerse sobre el fondo (cifras y cabeceras; prueba Desktop 08-12:
+        // gris oscuro sobre fondo oscuro). Si no llega a 4,5:1, un gris sacado de la tinta principal hacia el fondo.
+        const bg = this.pageBg();
+        if (!hexToRgb(bg) || !hexToRgb(want) || contrastRatio(want, bg) >= 4.5) return want;
+        const ink = this.inkMain();
+        for (const a of [0.75, 0.85, 1]) { const c = mixHex(ink, bg, a); if (contrastRatio(c, bg) >= 4.5) return c; }
+        return ink;
     }
 
     // ── Datos ─────────────────────────────────────────────────────────────────
@@ -1344,9 +1358,10 @@ export class Visual implements IVisual {
                     const g = this.el("g", { class: "tcsk-label", "data-label": nd.key }, labG);
                     // Etiqueta de una etapa intermedia: queda dentro del diagrama, encima de las cintas que salen del nodo. Nombre y
                     // cifras en el mismo color que las etiquetas de flujo (blanco o negro según la cinta; prueba Desktop 08-12).
-                    let cName = ink, cInfo = dim;
+                    let cName = ink, cInfo = dim, ul = "";
                     if (ci > 0 && ci < last) {
                         const out = m.links.filter(l => l.s === nd.key && !l.back).sort((p, q) => q.value - p.value)[0];
+                        if (out) ul = out.key;
                         const under = mixHex((out && this.linkColors.get(out.key)) || this.colors.get(nd.key) || this.pageBg(), this.pageBg(), hlOn ? op * 0.4 : op);
                         cName = cInfo = hc.on ? hc.fg : readableInk(s.labelColor, under);
                     }
@@ -1363,11 +1378,13 @@ export class Visual implements IVisual {
                     x.names.forEach((nm, k) => {
                         const t1 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + k * lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
                             "font-weight": nb ? 600 : 400, fill: cName }, g);
+                        if (ul) t1.setAttribute("data-ul", ul);
                         t1.textContent = nm;
                     });
                     if (x.info) {
                         const t2 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + x.names.length * lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
                             "font-weight": s.labelBold ? 600 : 400, fill: cInfo }, g);
+                        if (ul) t2.setAttribute("data-ul", ul);
                         t2.textContent = x.b;
                     }
                     // Zona sensible: un rectángulo transparente del tamaño del texto (el texto solo responde sobre los trazos).
@@ -1407,7 +1424,7 @@ export class Visual implements IVisual {
                 const under = mixHex(this.linkColors.get(l.key) || bgc, bgc, hlOn ? op * 0.4 : op);
                 const fill = hc.on ? hc.fg : readableInk(s.labelColor, under);
                 const t = this.el("text", { x: xr.toFixed(1), y: (cyL + fl * 0.35).toFixed(1), "text-anchor": "end", "font-size": fl, "font-family": fam,
-                    "font-weight": s.labelBold ? 600 : 400, fill, class: "tcsk-flowlabel" }, fG);
+                    "font-weight": s.labelBold ? 600 : 400, fill, class: "tcsk-flowlabel", "data-ul": l.key }, fG);
                 t.textContent = txt;
             }
         }
@@ -1988,6 +2005,7 @@ export class Visual implements IVisual {
         this.svg.querySelectorAll<SVGGElement>("g.tcsk-node").forEach(g => g.setAttribute("opacity", nodesOn.has((g.getAttribute("data-item") || "").slice(2)) ? "1" : "0.35"));
         const flowsG = pn ? this.svg.querySelector(`.tcsk-panel[data-panel="${this.panels.indexOf(pn)}"] .tcsk-flows`) : this.svg.querySelector(".tcsk-flows");
         const geomBy = new Map(lay.links.map(g => [g.key, g] as [string, typeof lay.links[0]]));
+        this.retint(lk => (part.has(lk) ? Math.max(op, 0.8) : Math.min(op, 0.15)));
         part.forEach((frac, lk) => {
             const g = geomBy.get(lk);
             if (!g || !flowsG) return;
@@ -1998,6 +2016,20 @@ export class Visual implements IVisual {
             } else {
                 this.el("path", { d: ribbonPath(g.stops, g.th, curv, frac), fill: color, "fill-opacity": Math.max(op, 0.8), "pointer-events": "none", class: "tcsk-trace" }, flowsG);
             }
+        });
+    }
+
+    /**
+     * Texto encima de una cinta (etiquetas de flujo y de etapas intermedias): blanco o negro según cómo se ve la cinta en
+     * ese momento. Al pasar el ratón o seleccionar cambia su opacidad (prueba Desktop 08-12: Horeca se oscurecía y el
+     * texto seguía negro).
+     */
+    private retint(opFor: (linkKey: string) => number): void {
+        if (this.hc().on) return;
+        const bg = this.pageBg(), lc = this.effective().labelColor;
+        this.svg.querySelectorAll<SVGTextElement>("text[data-ul]").forEach(t => {
+            const lk = t.getAttribute("data-ul") || "", c = this.linkColors.get(lk);
+            if (c) t.setAttribute("fill", readableInk(lc, mixHex(c, bg, Math.min(1, opFor(lk)))));
         });
     }
 
@@ -2020,6 +2052,7 @@ export class Visual implements IVisual {
             g.setAttribute("opacity", on ? "1" : "0.3");
             g.setAttribute("aria-selected", has && on ? "true" : "false");
         });
+        const onBy = new Map<string, boolean>();
         this.svg.querySelectorAll<SVGGElement>("g.tcsk-flow").forEach(g => {
             const k = g.getAttribute("data-item") || "";
             const it = this.items.get(k);
@@ -2030,7 +2063,10 @@ export class Visual implements IVisual {
                 rib.setAttribute(attr, String(on ? base : base * 0.3));
             });
             g.setAttribute("opacity", on ? "1" : "0.6");
+            onBy.set(k.slice(2), !!on);
         });
+        const s0 = this.effective(), op0 = clamp(s0.flowOpacity, 5, 100) / 100, base0 = this.model?.hasHl ? op0 * 0.4 : op0;
+        this.retint(lk => (onBy.get(lk) === false ? base0 * 0.3 * 0.6 : base0));
         const all = this.svg.querySelectorAll<SVGGElement>("g.tcsk-node");
         if (all.length && !this.svg.querySelector("g.tcsk-node[tabindex='0']")) {
             const f = Array.from(all).find(g => g.getAttribute("data-item") === this.focusKey) || all[0];

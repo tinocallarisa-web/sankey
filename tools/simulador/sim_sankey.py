@@ -390,6 +390,22 @@ async def run(b):
     _, mid = await scene(b, "etiquetas_medio_oscuro", d_stages(objects={"style": {"template": "boardroom"}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(MID))
     check("etapa intermedia: nombre y cifras en blanco sobre fondo oscuro", mid and all(x == "#FFFFFF/#FFFFFF" for x in mid), str(mid))
 
+    # Texto sobre cintas oscuras al pasar el ratón (prueba Desktop 08-12: Horeca se oscurecía y el texto seguía negro).
+    async def retinte(pg):
+        q = "() => { const t = Array.from(document.querySelectorAll('.tcsk-label')).find(g => g.textContent.startsWith('Horeca')); return t ? t.querySelector('text').getAttribute('fill') : null; }"
+        a0 = await pg.evaluate(q)
+        await pg.hover("g.tcsk-node[data-item^='n:s1'][aria-label^='Horeca']")
+        a1 = await pg.evaluate(q)
+        await pg.mouse.move(2, 2); await pg.wait_for_timeout(100)
+        return a0, a1, await pg.evaluate(q)
+    _, (r0, r1, r2) = await scene(b, "retinte_hover", dv(ETAPAS, [("Región", "stages"), ("Canal", "stages"), ("Familia", "stages")], "Valor", objects={"nodes": {"fill": C("#2B2B2B")}}), 1200, 700, lic, extra=retinte)
+    check("texto sobre cinta: negro en reposo, blanco al oscurecerse con el ratón, negro al salir", r0 == "#252423" and r1 == "#FFFFFF" and r2 == "#252423", f"{r0} → {r1} → {r2}")
+
+    # Fondo oscuro con Report theme: cifras y cabeceras también se leen (antes, gris del tema #605E5C sobre oscuro).
+    DIMS = "() => [...new Set(Array.from(document.querySelectorAll('.tcsk-head, .tcsk-label text:last-of-type')).map(t => t.getAttribute('fill')))]"
+    _, dims = await scene(b, "fondo_oscuro_report", d_stages(objects={"background": {"color": C("#1B2A41")}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(DIMS))
+    check("fondo oscuro: cifras y cabeceras sin el gris oscuro del tema", dims and "#605E5C" not in dims, str(dims))
+
     # Small multiples (Pro): un panel por canal con Región → Familia; mismos colores; escala común.
     def d_sm(**kw): return dv(ETAPAS, [("Región", "stages"), ("Familia", "stages"), ("Canal", "panel")], "Valor", **kw)
     SM = """() => { const ps = Array.from(document.querySelectorAll('.tcsk-panel')); return { n: ps.length,
