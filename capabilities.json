@@ -743,6 +743,53 @@
         }
       }
     },
+    "comparison": {
+      "displayName": "Comparison (Pro)",
+      "displayNameKey": "Obj_comparison",
+      "properties": {
+        "ghost": {
+          "displayName": "Comparison mark on ribbons",
+          "displayNameKey": "Prop_comparison_ghost",
+          "type": {
+            "bool": true
+          }
+        },
+        "labels": {
+          "displayName": "Change in labels",
+          "displayNameKey": "Prop_comparison_labels",
+          "type": {
+            "enumeration": [
+              {
+                "value": "pct",
+                "displayName": "Percent",
+                "displayNameKey": "Enum_cl_pct"
+              },
+              {
+                "value": "abs",
+                "displayName": "Value",
+                "displayNameKey": "Enum_cl_abs"
+              },
+              {
+                "value": "off",
+                "displayName": "Off",
+                "displayNameKey": "Enum_cl_off"
+              }
+            ]
+          }
+        },
+        "color": {
+          "displayName": "Mark color (empty = automatic)",
+          "displayNameKey": "Prop_comparison_color",
+          "type": {
+            "fill": {
+              "solid": {
+                "color": true
+              }
+            }
+          }
+        }
+      }
+    },
     "labels": {
       "displayName": "Labels",
       "displayNameKey": "Obj_labels",

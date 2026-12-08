@@ -106,6 +106,12 @@ OBJECTS = [
         ("arrows", "Directional arrows", E(("auto", "Enum_ar_auto", "Auto (returns and loops)"), ("always", "Enum_ar_always", "Always"),
                                            ("off", "Enum_ar_off", "Off"))),
     ]),
+    # Comparison (Pro, SPEC §7): marca de la comparación al final de cada cinta y cambio en las etiquetas.
+    ("comparison", "Comparison (Pro)", [
+        ("ghost", "Comparison mark on ribbons", "bool"),
+        ("labels", "Change in labels", E(("pct", "Enum_cl_pct", "Percent"), ("abs", "Enum_cl_abs", "Value"), ("off", "Enum_cl_off", "Off"))),
+        ("color", "Mark color (empty = automatic)", "color"),
+    ]),
     ("labels", "Labels", [
         ("show", "Node labels", "bool"),
         ("content", "Node label content", E(("all", "Enum_lc_all", "Name, value and % of stage"), ("value", "Enum_lc_value", "Name and value"),

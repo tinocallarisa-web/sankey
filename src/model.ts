@@ -43,6 +43,8 @@ export interface MNode {
     stage: number;
     /** Primera fila en la que aparece: orden «Data model» (Power BI manda las filas ordenadas por el modelo). */
     first: number;
+    /** Comparison (Pro): el mismo cálculo con la medida de comparación; null si no hay medida. */
+    cmp?: number | null;
 }
 
 export interface MLink {
@@ -59,6 +61,8 @@ export interface MLink {
     /** Etapas: etapas de origen y destino (para la identidad de la cinta). */
     sStage: number;
     tStage: number;
+    /** Comparison (Pro): suma de la medida de comparación en las filas de la cinta. */
+    cmp?: number | null;
 }
 
 export interface BalanceInfo { income: number; costs: number; result: number; loss: boolean; }
@@ -321,4 +325,41 @@ function assignDepth(nodes: MNode[], links: MLink[]): void {
         }
     }
     nodes.forEach(n => { n.col = depth.get(n.key) ?? 0; });
+}
+
+/**
+ * Comparison (SPEC §7): presupuesto o periodo anterior sobre las MISMAS filas que ya forman cada cinta y cada nodo. No crea
+ * cintas: una fila con valor 0 o vacío no dibuja nada aunque tenga comparación (se cuenta aparte como «solo en la
+ * comparación»). Negativos de la comparación fuera de balance: no cuentan, igual que en el valor.
+ */
+export function attachComparison(m: Model, cmpOf: (i: number) => number | null, costsPositive = false): void {
+    const rowC = (i: number): number => {
+        const c = cmpOf(i);
+        if (c === null || !isFinite(c)) return 0;
+        if (m.mode === "balance") return Math.abs(costsPositive ? -c : c);
+        return c > 0 ? c : 0;
+    };
+    const sumRows = (rows: number[]) => { let t = 0; for (const r of Array.from(new Set(rows))) t += rowC(r); return t; };
+    for (const l of m.links) l.cmp = sumRows(l.rows);
+    if (m.mode === "balance") {
+        let I = 0, C = 0;
+        for (const nd of m.nodes) {
+            if (nd.kind === "income" || nd.kind === "cost") { nd.cmp = sumRows(nd.rows); if (nd.kind === "income") I += nd.cmp; else C += nd.cmp; }
+        }
+        for (const nd of m.nodes) {
+            if (nd.kind === "total") nd.cmp = Math.max(I, C);
+            else if (nd.kind === "result") nd.cmp = Math.max(0, I - C);
+            else if (nd.kind === "loss") nd.cmp = Math.max(0, C - I);
+        }
+        for (const l of m.links) {
+            const s = m.byKey.get(l.s), t = m.byKey.get(l.t);
+            if (t.kind === "result") l.cmp = Math.max(0, I - C);
+            else if (s.kind === "loss") l.cmp = Math.max(0, C - I);
+        }
+        return;
+    }
+    if (m.mode === "stages") { for (const nd of m.nodes) nd.cmp = sumRows(nd.rows); return; }
+    const inC = new Map<string, number>(), outC = new Map<string, number>();
+    for (const l of m.links) { outC.set(l.s, (outC.get(l.s) || 0) + l.cmp); inC.set(l.t, (inC.get(l.t) || 0) + l.cmp); }
+    for (const nd of m.nodes) nd.cmp = Math.max(inC.get(nd.key) || 0, outC.get(nd.key) || 0);
 }

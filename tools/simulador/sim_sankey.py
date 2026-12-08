@@ -52,6 +52,14 @@ def dv(df, cols, value, objects=None, hl=None, fmt="#,0"):
             "categorical": {"categories": cats, "values": [val]}}
 
 
+def with_cmp(d, f, name="Presupuesto"):
+    """Añade la medida de comparación (rol comparison): f(valor) por fila agregada."""
+    vals = d["categorical"]["values"][0]["values"]
+    c = {"source": src(name, "comparison", True, "#,0"), "values": [float(f(v)) for v in vals]}
+    d["metadata"]["columns"].append(c["source"]); d["categorical"]["values"].append(c)
+    return d
+
+
 PARES = pd.read_excel(XL, sheet_name="Pares")
 ETAPAS = pd.read_excel(XL, sheet_name="Etapas")
 BAL = pd.read_excel(XL, sheet_name="Balance")
@@ -460,6 +468,34 @@ async def run(b):
     else:
         nt, r = await scene(b, "sm_free_lectura", d_sm(), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(SM))
         check("free lectura: sin paneles, Sankey entero y nota", r["n"] == 0 and "small multiples" in nt, nt)
+
+    # Comparison (Pro): marca de la comparación al final de cada cinta y cambio en las etiquetas; lo que solo está en la
+    # comparación no se dibuja y se cuenta en la línea de estado.
+    CMP = """() => ({ ghosts: document.querySelectorAll('.tcsk-ghost').length,
+        h: Array.from(document.querySelectorAll('.tcsk-ghost')).map(m => parseFloat(m.getAttribute('height'))),
+        links: document.querySelectorAll('.tcsk-flow').length, flow: Array.from(document.querySelectorAll('.tcsk-flowlabel')).map(t => t.textContent),
+        nodes: Array.from(document.querySelectorAll('.tcsk-label text')).map(t => t.textContent) })"""
+    if MODE == "pro":
+        _, c1 = await scene(b, "cmp_etapas", with_cmp(d_stages(), lambda v: v / 1.1), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(CMP))
+        check("comparison: una marca por cinta", c1["ghosts"] == c1["links"], f"{c1['ghosts']}/{c1['links']}")
+        check("comparison: «+10%» en etiquetas de flujo y de nodo", c1["flow"] and all(re.search(r"\+10\s?%", t) for t in c1["flow"]) and any(re.search(r"\+10\s?%", t) for t in c1["nodes"]), f"{c1['flow'][:2]} {c1['nodes'][:4]}")
+        _, c2 = await scene(b, "cmp_bajada", with_cmp(d_stages(objects={"comparison": {"labels": "abs"}}), lambda v: v * 1.25), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(CMP))
+        rr = [b2 / b1 for b1, b2 in zip(c1["h"], c2["h"]) if b1 > 2]
+        check("comparison: la marca está en la escala del valor (1,25 / (1/1,1) = 1,375) y el cambio en valor lleva «−»", rr and max(abs(x - 1.375) for x in rr) < 0.02 and all("−" in t for t in c2["flow"]), f"{[round(x, 3) for x in rr[:4]]} {c2['flow'][:2]}")
+        _, c3 = await scene(b, "cmp_sin_contorno", with_cmp(d_stages(objects={"comparison": {"ghost": False, "labels": "off"}}), lambda v: v / 1.1), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(CMP))
+        check("comparison: Mark off y Labels off", c3["ghosts"] == 0 and not any("%" in t and "+" in t for t in c3["flow"]), str(c3["flow"][:2]))
+        n4, _ = await scene(b, "cmp_pares_solo_comparacion", with_cmp(d_pairs(), lambda v: 100 if v == 0 else v * 0.8), 1200, 700, lic, view=1)
+        check("comparison: lo que solo está en la comparación se cuenta y no se dibuja", "Only in the comparison, not drawn: 1" in n4, n4)
+        _, c5 = await scene(b, "cmp_balance", with_cmp(d_bal(), lambda v: v * 0.9), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(CMP))
+        check("comparison: balance con Result +11%", any(re.search(r"\+11\s?%", t) for t in c5["nodes"]), str(c5["nodes"]))
+        async def tip(pg):
+            await pg.hover(".tcsk-flow")
+            return await pg.evaluate("() => JSON.stringify((window.__tips || []).slice(-1))")
+        _, tp = await scene(b, "cmp_tooltip", with_cmp(d_stages(), lambda v: v / 1.1), 1200, 700, lic, view=1, extra=tip)
+        print("    tooltip comparación:", (tp or "")[:300])
+    else:
+        nt, c6 = await scene(b, "cmp_free_lectura", with_cmp(d_stages(), lambda v: v / 1.1), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(CMP))
+        check("free lectura: sin marca ni cambio, y nota", c6["ghosts"] == 0 and not any("+10" in t for t in c6["flow"]) and "comparison" in nt, nt)
 
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":

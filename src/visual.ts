@@ -28,7 +28,7 @@ import { LANDING_ICON } from "./landingIcon";
 import { createProWatermark, renderProWatermark } from "./comun/watermark";
 import { styleSeriesColor } from "./comun/paleta";
 import { FONT_STACK, fontStack, ptToPx, TEXT_DEFAULTS, formatterFor, formatPercent } from "./comun/tipografia";
-import { buildModel, Model, MNode, MLink, DataMode, SEP } from "./model";
+import { buildModel, attachComparison, Model, MNode, MLink, DataMode, SEP } from "./model";
 import { layout, ribbonPath, backPath, LayoutOut, LNode, Rect } from "./layout";
 import { groupStages, groupPairs, groupBalance, GroupOut } from "./grouping";
 import { crearPanelFormato, cambiosFormato, EspecificacionFormato, PanelFormato, PropiedadFormato } from "./comun/plantilla";
@@ -75,6 +75,8 @@ function isOurPaidPlan(spIdentifier: unknown): boolean {
 const MAX_IDS = 1000;
 /** Small multiples: tope de paneles, y los que enseña la vista previa Pro. Separador del prefijo de panel en las claves. */
 const MAX_PANELS = 36;
+/** Comparison: ancho en px de la marca de comparación al final de cada cinta. */
+const CMP_MARK = 3;
 const PREVIEW_PANELS = 4;
 const PSEP = "\u0002";
 /** 30.000 filas por ventana × 10 = tope duro de 300.000 filas (SPEC §1). */
@@ -102,6 +104,7 @@ interface Settings {
     smTitleAlign: string; smBackground: string; smBorder: boolean; smBorderColor: string;
     hcMode: string; a11yFocusColor: string; a11yFocusWidth: number; minTextSize: number;
     background: string; bgTransparent: boolean;
+    cmpGhost: boolean; cmpLabel: string; cmpColor: string;
 }
 
 /** Tamaños de letra en pt (tabla común de la colección, src/comun/tipografia.ts). */
@@ -124,6 +127,8 @@ const DEFAULTS: Settings = {
     smTitleAlign: "left", smBackground: "", smBorder: false, smBorderColor: "#E1DFDD",
     hcMode: "auto", a11yFocusColor: "#1F4E80", a11yFocusWidth: 2, minTextSize: TEXT_DEFAULTS.minText,
     background: "", bgTransparent: false,
+    // Comparison (Pro): marca de la comparación al final de cada cinta y cambio en % en las etiquetas.
+    cmpGhost: true, cmpLabel: "pct", cmpColor: "",
 };
 
 /** Clave de ajuste → [objeto, propiedad] de capabilities.json (tools/gen_capabilities.py). */
@@ -148,6 +153,7 @@ const PROPS: Record<keyof Settings, [string, string]> = {
     hcMode: ["accessibility", "highContrast"], a11yFocusColor: ["accessibility", "focusColor"], a11yFocusWidth: ["accessibility", "focusWidth"],
     minTextSize: ["accessibility", "minTextSize"],
     background: ["background", "color"], bgTransparent: ["background", "transparent"],
+    cmpGhost: ["comparison", "ghost"], cmpLabel: ["comparison", "labels"], cmpColor: ["comparison", "color"],
 };
 
 /**
@@ -318,6 +324,9 @@ export class Visual implements IVisual {
     private valueFormat: string | undefined;
     private nodeFmt = new Map<string, string | undefined>();
     private measureName = "";
+    /** Comparison (Pro): nombre de la medida, si se dibuja, y lo que solo existe en la comparación (no se dibuja). */
+    private cmpName = "";
+    private cmpLost = { n: 0, sum: 0 };
     private colNames: string[] = [];
     private tipCols: DataViewValueColumn[] = [];
     private lastOptions: VisualUpdateOptions | null = null;
@@ -524,6 +533,7 @@ export class Visual implements IVisual {
         if (PRO_STYLES.indexOf(this.s.template) >= 0) out.push({ id: "style", label: this.t("Feat_style", "style templates") });
         if (this.s.groupMode === "field" && this.roleBound("nodeGroup")) out.push({ id: "nodeGroup", label: this.t("Feat_nodeGroup", "group nodes by field") });
         if (this.roleBound("panel")) out.push({ id: "panel", label: this.t("Feat_panel", "small multiples") });
+        if (this.roleBound("comparison")) out.push({ id: "comparison", label: this.t("Feat_comparison", "budget or prior period comparison") });
         return out;
     }
 
@@ -647,7 +657,7 @@ export class Visual implements IVisual {
     private readData(): void {
         const dv = this.lastDv;
         this.model = null; this.items.clear(); this.idToItems.clear(); this.colors.clear(); this.linkColors.clear(); this.nodeFmt.clear();
-        this.hasData = false; this.emptyReason = ""; this.colNames = []; this.rowVal = [];
+        this.hasData = false; this.emptyReason = ""; this.colNames = []; this.rowVal = []; this.cmpName = ""; this.cmpLost = { n: 0, sum: 0 };
         const cat = dv?.categorical;
         const cats = cat?.categories || [];
         const vcols: DataViewValueColumn[] = cat?.values ? Array.from(cat.values) : [];
@@ -657,6 +667,7 @@ export class Visual implements IVisual {
         const conceptCol = byRole("concept")[0];
         const migr = byRole("entity").length + byRole("period").length + byRole("state").length;
         const valCol = vcols.find(c => c.source.roles?.["values"]);
+        const cmpCol = vcols.find(c => c.source.roles?.["comparison"] && !c.source.roles?.["values"]);
         this.tipCols = vcols.filter(c => c.source.roles?.["tooltips"]);
         const anyGroup = !!(srcCol || tgtCol || stageCols.length || conceptCol || migr);
         if (!anyGroup && !valCol) { this.emptyReason = "landing"; return; }
@@ -729,6 +740,17 @@ export class Visual implements IVisual {
         };
         const built = build(valueOf, hls ? (i => this.num(hls[i])) : null);
         const grp = built.grp, model = built.model;
+        // Comparison (Pro): mismas filas, otra medida. Lo que solo está en la comparación no se dibuja y se cuenta.
+        const cmpVals = cmpCol && this.proActive ? (cmpCol.values as unknown[]) : null;
+        const cmpOf = cmpVals ? ((i: number) => this.num(cmpVals[i])) : null;
+        if (cmpOf) {
+            this.cmpName = cmpCol.source.displayName;
+            attachComparison(model, cmpOf, s.costsAs === "positive");
+            for (let i = 0; i < n; i++) {
+                const v = valueOf(i), c = cmpOf(i);
+                if ((v === null || !isFinite(v) || v === 0) && c !== null && isFinite(c) && c !== 0) { this.cmpLost.n++; this.cmpLost.sum += c; }
+            }
+        }
         this.grp = grp;
         this.model = model;
         if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
@@ -917,6 +939,7 @@ export class Visual implements IVisual {
             names.slice(0, this.isPreview() ? PREVIEW_PANELS : MAX_PANELS).forEach((pname, pi) => {
                 const inP = rowsBy.get(pname);
                 const pb = build(i => (inP.has(i) ? valueOf(i) : null), hls ? (i => (inP.has(i) ? this.num(hls[i]) : null)) : null);
+                if (cmpOf) attachComparison(pb.model, i => (inP.has(i) ? cmpOf(i) : null), s.costsAs === "positive");
                 const pm = pb.model, pfx = "P" + pi + PSEP;
                 for (const nd of pm.nodes) {
                     const own = this.colors.get(nd.key);
@@ -986,6 +1009,23 @@ export class Visual implements IVisual {
     }
     private pct(v: number, d = 0): string {
         return formatPercent(this.host, v, clamp(Math.round(d), 0, 3));
+    }
+
+    /**
+     * Comparison: cambio contra la comparación para las etiquetas («+8 %», «−1,2 K», «new»). Vacío si no hay comparación o
+     * si Labels está en Off. Sin comparación y con valor: «new» (un % contra cero no existe).
+     */
+    private cmpTag(v: number, c: number | null | undefined, fmt?: string): string {
+        if (!this.cmpName || c === null || c === undefined || this.s.cmpLabel === "off") return "";
+        if (!(c > 0)) return v > 0 ? this.t("UI_New", "new") : "";
+        const d = v - c;
+        if (this.s.cmpLabel === "abs") {
+            if (Math.abs(d) < 1e-9 * Math.max(Math.abs(v), Math.abs(c))) return "±0";
+            return (d > 0 ? "+" : "−") + this.fmtShort(Math.abs(d), fmt);
+        }
+        const r = d / c;
+        if (Math.abs(r) < 0.005) return "±" + this.pct(0);
+        return (r > 0 ? "+" : "−") + this.pct(Math.abs(r));
     }
 
     // ── Texto: medida y tamaño ────────────────────────────────────────────────
@@ -1094,12 +1134,14 @@ export class Visual implements IVisual {
         const v = this.fmtShort(nd.size, fmt);
         const share = colTot[nd.col] > 0 ? nd.size / colTot[nd.col] : 0;
         if (content === "name") return [nd.name, ""];
-        if (content === "value") return [nd.name, v];
+        const tag = this.cmpTag(nd.size, nd.cmp, fmt);
+        const vt = tag ? v + " · " + tag : v;
+        if (content === "value") return [nd.name, vt];
         // Único nodo de su columna: el % siempre sería 100 % y no dice nada (prueba Desktop 07-12, Devoluciones).
         const alone = m.nodes.reduce((n, x) => n + (x.col === nd.col ? 1 : 0), 0) <= 1;
         // Cuota no nula que redondea a 0 %: «<1 %» (un 0 % junto a un nodo visible parece un error).
         const pc = share > 0 && share < 0.005 ? "<" + this.pct(0.01) : this.pct(share);
-        return [nd.name, alone ? v : v + " · " + pc];
+        return [nd.name, alone ? vt : v + " · " + pc + (tag ? " · " + tag : "")];
     }
 
     private render(s: Settings, W: number, H: number): void {
@@ -1292,6 +1334,17 @@ export class Visual implements IVisual {
                 }
                 if (wide) this.el("path", { d: ribbonPath(g.stops, g.th, curv), fill: "none", stroke: hc.on ? hc.fg : color, "stroke-width": 1,
                     "stroke-dasharray": "3 2", "stroke-opacity": 0.9, "pointer-events": "none", class: "tcsk-wide" }, grp);
+                // Comparison (Pro): marca al final de la cinta, junto al destino, con el grosor que tendría la comparación en la
+                // misma escala y centrada en la cinta (como el objetivo de un bullet). Más alta que la cinta = ha bajado; más
+                // baja = ha subido. Un contorno a lo largo de toda la cinta llenaba el diagrama de líneas cruzadas (sim 08-12).
+                // Sin comparación (nueva): sin marca.
+                if (this.cmpName && s.cmpGhost && l.cmp > 0 && l.value > 0) {
+                    const gth = Math.max(1, l.cmp * (g0.th / l.value));
+                    const st = g.stops[g.stops.length - 1];
+                    const cyM = st.y + g.th / 2;
+                    this.el("rect", { x: (st.x - CMP_MARK - 1).toFixed(2), y: (cyM - gth / 2).toFixed(2), width: CMP_MARK, height: gth.toFixed(2),
+                        fill: hc.on ? hc.fg : (hexToRgb(s.cmpColor || "") ? s.cmpColor : ink), "fill-opacity": 0.85, "pointer-events": "none", class: "tcsk-ghost" }, grp);
+                }
                 if (hlOn && l.hl > 0) {
                     this.el("path", { d: ribbonPath(g.stops, g.th, curv, Math.min(1, l.hl / l.value)), fill: color, "fill-opacity": Math.min(1, op * 1.6), "pointer-events": "none" }, grp);
                 }
@@ -1433,10 +1486,12 @@ export class Visual implements IVisual {
                 const a = g.stops[g.stops.length - 2], b = g.stops[g.stops.length - 1];
                 const sn = m.byKey.get(l.s);
                 const v = this.fmtShort(l.value, this.fmtOfRowsCached(l));
-                const txt = s.flowContent === "both" && sn.outV > 0 ? v + " · " + this.pct(l.value / sn.outV) : v;
+                let txt = s.flowContent === "both" && sn.outV > 0 ? v + " · " + this.pct(l.value / sn.outV) : v;
+                const tag = this.cmpTag(l.value, l.cmp, this.fmtOfRowsCached(l));
+                if (tag) txt += " · " + tag;
                 const w = this.tw(txt, fl, fam, s.labelBold) * 1.06 + 2;
                 if (w + 8 > (b.x - a.x) / 2) continue;
-                const xr = b.x - 4, cyL = b.y + g.th / 2;
+                const xr = b.x - 4 - (this.cmpName && s.cmpGhost ? CMP_MARK + 2 : 0), cyL = b.y + g.th / 2;
                 const r: Rect = { x: xr - w - 3, y: cyL - fl * 0.65, w: w + 6, h: fl * 1.3 };
                 if (placed.some(p => p.x < r.x + r.w && r.x < p.x + p.w && p.y < r.y + r.h && r.y < p.y + p.h)) continue;
                 placed.push(r);
@@ -1705,6 +1760,8 @@ export class Visual implements IVisual {
             msgs.push(this.t("UI_Income", "Income") + " " + f(b.income) + " − " + this.t("UI_Costs", "Costs") + " " + f(b.costs) + " = " +
                 (b.loss ? this.t("UI_Loss", "Loss") + " " + f(-b.result) : this.t("UI_Result", "Result") + " " + f(b.result)));
         }
+        if (this.cmpName && this.cmpLost.n > 0)
+            msgs.push(this.t("UI_CmpOnly", "Only in the comparison, not drawn:") + " " + this.cmpLost.n + " (" + f(this.cmpLost.sum) + ")");
         if (this.grp?.hidden) msgs.push(this.t("UI_Grouped", "Nodes grouped:") + " " + this.grp.hidden);
         if (this.grp?.from.size) msgs.push(this.t("UI_Collapsed", "Branches collapsed:") + " " + this.grp.from.size);
         if (this.grp?.fieldNote === "nostage") msgs.push(this.t("UI_NoNest", "Node group: no stage fits inside this field"));
@@ -1716,7 +1773,7 @@ export class Visual implements IVisual {
         if (!this.proActive && wanted.length && !this.isEditing())
             msgs.push(this.t("UI_ReadingFree", "Pro features not applied in reading view:") + " " + wanted.map(w => w.label).join(", "));
         if (this.isEditing() && !this.formatMode) {
-            const later = [["comparison", "Role_comparison", "Comparison (Pro)"], ["conceptGroup", "Role_conceptGroup", "Concept group (Pro)"]]
+            const later = [["conceptGroup", "Role_conceptGroup", "Concept group (Pro)"]]
                 .filter(([r]) => this.roleBound(r)).map(([, k, fb]) => this.t(k, fb));
             if (later.length) msgs.push(this.t("UI_NotYet", "Not used yet in this version:") + " " + later.join(", "));
         }
@@ -1925,6 +1982,15 @@ export class Visual implements IVisual {
         if (hadLocal) this.setNote(this.statusItems().concat(this.drawNotes));
     }
 
+    /** Comparison en el tooltip: la medida de comparación y el cambio en valor y en %. */
+    private cmpTips(items: powerbi.extensibility.VisualTooltipDataItem[], v: number, c: number | null | undefined, f: (x: number) => string): void {
+        if (!this.cmpName || c === null || c === undefined) return;
+        items.push({ displayName: this.cmpName, value: f(c) });
+        const d = v - c;
+        const sign = d > 0 ? "+" : d < 0 ? "−" : "±";
+        items.push({ displayName: this.t("UI_Change", "Change"), value: c > 0 ? sign + f(Math.abs(d)) + " (" + sign + this.pct(Math.abs(d / c), 1) + ")" : this.t("UI_New", "new") });
+    }
+
     private showTooltip(key: string, x: number, y: number): void {
         const it = this.items.get(key);
         const m = this.modelOf(key.slice(2));
@@ -1965,6 +2031,7 @@ export class Visual implements IVisual {
                 const b = m.balance, g = (v: number) => this.fmtFull(v, this.valueFormat);
                 items.push({ displayName: this.t("UI_Formula", "Formula"), value: this.t("UI_Income", "Income") + " " + g(b.income) + " − " + this.t("UI_Costs", "Costs") + " " + g(b.costs) });
             }
+            this.cmpTips(items, nd.size, nd.cmp, f);
             if (m.hasHl) items.push({ displayName: this.t("UI_Highlighted", "Highlighted"), value: f(Math.max(nd.hlIn, nd.hlOut, nd.hlThru)) });
             tipsFor(nd.rows);
         } else if (it.link) {
@@ -1976,6 +2043,7 @@ export class Visual implements IVisual {
             items.push({ displayName: this.measureName, value: f(l.value) });
             if (sn.outV > 0) items.push({ displayName: this.t("UI_ShareSource", "% of source"), value: this.pct(l.value / sn.outV, 1) });
             if (tn.inV > 0) items.push({ displayName: this.t("UI_ShareTarget", "% of target"), value: this.pct(l.value / tn.inV, 1) });
+            this.cmpTips(items, l.value, l.cmp, f);
             if (l.back) items.push({ displayName: this.t("UI_Return", "Return"), value: this.t("UI_ReturnWhy", "closes a cycle") });
             if (m.hasHl && l.hl !== null) items.push({ displayName: this.t("UI_Highlighted", "Highlighted"), value: f(l.hl) });
             tipsFor(l.rows);
@@ -2069,7 +2137,7 @@ export class Visual implements IVisual {
         };
         this.svg.querySelectorAll<SVGTextElement>("text[data-ul]").forEach(t => {
             const root = t.closest(".tcsk-panel") || this.svg;
-            const paths = Array.from(root.querySelectorAll<SVGPathElement>(".tcsk-flows path:not(.tcsk-wide)"));
+            const paths = Array.from(root.querySelectorAll<SVGPathElement>(".tcsk-flows path:not(.tcsk-wide):not(.tcsk-ghost)"));
             let bb: DOMRect;
             try { bb = t.getBBox(); } catch { return; }
             if (!bb.width) return;
@@ -2274,7 +2342,7 @@ export class Visual implements IVisual {
             const chip = mk("span", "tcsk-l-chip", "Pro");
             if (hc.on) { chip.style.background = "transparent"; chip.style.border = "1px solid " + fg; }
             pro.appendChild(chip);
-            pro.appendChild(mk("span", undefined, T("Landing_ProSankey", "The six collection styles. Coming next: budget or prior period comparison, subtotals and small multiples.")));
+            pro.appendChild(mk("span", undefined, T("Landing_ProSankey2", "The six collection styles, budget or prior period comparison on every ribbon and small multiples. Coming next: subtotals.")));
             box.appendChild(pro);
         }
     }
@@ -2680,6 +2748,11 @@ export class Visual implements IVisual {
                 num("flows", "curvature", "Curvature %", s.flowCurv),
                 num("flows", "minWidth", "Minimum ribbon width (px, 0 = off)", s.flowMinWidth),
                 dd("flows", "arrows", "Directional arrows", s.arrows, [["auto", "Enum_ar_auto", "Auto (returns and loops)"], ["always", "Enum_ar_always", "Always"], ["off", "Enum_ar_off", "Off"]]),
+            ]),
+            card("comparison", "Comparison (Pro)", [
+                tog("comparison", "ghost", "Comparison mark on ribbons", s.cmpGhost),
+                dd("comparison", "labels", "Change in labels", s.cmpLabel, [["pct", "Enum_cl_pct", "Percent"], ["abs", "Enum_cl_abs", "Value"], ["off", "Enum_cl_off", "Off"]]),
+                col("comparison", "color", "Mark color (empty = automatic)", s.cmpColor),
             ]),
             card("labels", "Labels", [
                 tog("labels", "show", "Node labels", s.labels),
