@@ -58,6 +58,8 @@ OBJECTS = [
     ("style", "Style template", [
         ("template", "Template", TEMPLATES),
         ("guide", "Setup guide", "bool"),
+        # Copiar y pegar el formato (src/comun/plantilla.ts): abre un panel dentro del visual mientras se edita.
+        ("copyFormat", "Copy or paste format", "bool"),
     ]),
     ("order", "Sorting", [
         ("nodeOrder", "Node order", E(("model", "Enum_no_model", "Data model"), ("name", "Enum_no_name", "Name"),

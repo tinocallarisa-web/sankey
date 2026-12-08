@@ -33,6 +33,7 @@
   "Prop_labels_fontSize": "텍스트 크기",
   "Prop_labels_units": "표시 단위",
   "Prop_status_show": "표시",
+  "Prop_style_copyFormat": "서식 복사 또는 붙여넣기",
   "Prop_style_guide": "설정 가이드",
   "Prop_style_template": "템플릿",
   "Role_panel": "작은 배수(Pro)",

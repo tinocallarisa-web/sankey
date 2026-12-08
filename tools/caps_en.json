@@ -38,6 +38,7 @@
   "Enum_tpl_aurora": "Aurora (Pro)",
   "Enum_tpl_terrace": "Terrace (Pro)",
   "Prop_style_guide": "Setup guide",
+  "Prop_style_copyFormat": "Copy or paste format",
   "Obj_order": "Sorting",
   "Prop_order_nodeOrder": "Node order",
   "Enum_no_model": "Data model",

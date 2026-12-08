@@ -31,6 +31,7 @@ import { FONT_STACK, fontStack, ptToPx, TEXT_DEFAULTS, formatterFor, formatPerce
 import { buildModel, Model, MNode, MLink, DataMode, SEP } from "./model";
 import { layout, ribbonPath, backPath, LayoutOut, LNode, Rect } from "./layout";
 import { groupStages, groupPairs, groupBalance, GroupOut } from "./grouping";
+import { crearPanelFormato, cambiosFormato, EspecificacionFormato, PanelFormato, PropiedadFormato } from "./comun/plantilla";
 
 import VisualConstructorOptions = powerbi.extensibility.visual.VisualConstructorOptions;
 import VisualUpdateOptions = powerbi.extensibility.visual.VisualUpdateOptions;
@@ -83,7 +84,7 @@ const URL_VIDEO = "";
 // ─── Ajustes ──────────────────────────────────────────────────────────────────
 
 interface Settings {
-    template: string; guide: boolean;
+    template: string; guide: boolean; copyFormat: boolean;
     nodeOrder: string; blankStage: string; lockLayout: boolean; savedOrder: string;
     groupMode: string; groupPct: number; groupTopN: number; groupLabel: string; groupRemember: boolean; groupState: string;
     nodeFill: string; nodeWidth: number; nodeGap: number; nodeShape: string;
@@ -99,7 +100,7 @@ interface Settings {
 
 /** Tamaños de letra en pt (tabla común de la colección, src/comun/tipografia.ts). */
 const DEFAULTS: Settings = {
-    template: "report", guide: true,
+    template: "report", guide: true, copyFormat: false,
     nodeOrder: "model", blankStage: "blank", lockLayout: false, savedOrder: "",
     // Agrupar apagado por defecto: nada se esconde sin que el autor lo pida.
     groupMode: "off", groupPct: 3, groupTopN: 0, groupLabel: "", groupRemember: false, groupState: "",
@@ -118,7 +119,7 @@ const DEFAULTS: Settings = {
 
 /** Clave de ajuste → [objeto, propiedad] de capabilities.json (tools/gen_capabilities.py). */
 const PROPS: Record<keyof Settings, [string, string]> = {
-    template: ["style", "template"], guide: ["style", "guide"],
+    template: ["style", "template"], guide: ["style", "guide"], copyFormat: ["style", "copyFormat"],
     nodeOrder: ["order", "nodeOrder"], blankStage: ["order", "blankStage"], lockLayout: ["order", "lockLayout"], savedOrder: ["order", "saved"],
     groupMode: ["clustering", "mode"], groupPct: ["clustering", "threshold"], groupTopN: ["clustering", "topN"], groupLabel: ["clustering", "label"],
     groupRemember: ["clustering", "remember"], groupState: ["clustering", "state"],
@@ -313,6 +314,7 @@ export class Visual implements IVisual {
     private subSelectionHelper: HtmlSubSelectionHelper;
     private formatMode = false;
     private guideStep = 2;
+    private panelFormato: PanelFormato | null = null;
     private lastFetchCount = 0;
     private fetchRounds = 0;
     private truncatedAt = 0;
@@ -961,6 +963,7 @@ export class Visual implements IVisual {
         this.setNote(notes.concat(this.drawNotes));
         this.renderWatermark(vp.width, vp.height);
         this.renderGuide();
+        this.renderFormatPanel();
         this.warnings();
         this.notifyProFeatureBlocked();
         this.paint();
@@ -2012,6 +2015,70 @@ export class Visual implements IVisual {
         }
     }
 
+    // ── Plantillas de formato (copiar y pegar, OKviz F13) ─────────────────────
+
+    /**
+     * Lo que no viaja: la guía y el propio interruptor, lo que depende de los datos de este visual (orden guardado,
+     * agrupar y su estado, colores por nodo), lo que cambia la lectura de la cifra (unidades, costes en negativo o
+     * positivo, pasos vacíos), las reglas fx y la accesibilidad, que es de quien edita. Los textos nunca viajan.
+     */
+    private static readonly FORMATO_FUERA = ["style.guide", "style.copyFormat", "order", "clustering", "nodes.fill", "nodes.nodeColor",
+        "flows.fill", "labels.units", "balance.costsAs", "accessibility"];
+
+    /**
+     * Lista blanca sacada del panel de formato del Sankey. La pieza común lee tarjetas de formattingSettings; este
+     * panel está hecho a mano, así que la lista se arma aquí con el mismo resultado: tipo por control y rango.
+     */
+    private formatSpec(): EspecificacionFormato {
+        const out: EspecificacionFormato = {};
+        const fuera = Visual.FORMATO_FUERA;
+        const put = (d: any, p: PropiedadFormato | null) => {
+            if (!d || d.selector || !p || fuera.indexOf(d.objectName) >= 0 || fuera.indexOf(d.objectName + "." + d.propertyName) >= 0) return;
+            const r = Visual.FORMATO_RANGO[d.objectName + "." + d.propertyName];
+            if (r && p.tipo === "numero") { p.min = r[0]; p.max = r[1]; }
+            (out[d.objectName] = out[d.objectName] || {})[d.propertyName] = p;
+        };
+        const model: any = this.getFormattingModel();
+        for (const c of model.cards || []) for (const g of c.groups || []) for (const sl of g.slices || []) {
+            const t = sl.control?.type, pr = sl.control?.properties || {};
+            if (t === powerbi.visuals.FormattingComponent.FontControl) {
+                put(pr.fontFamily?.descriptor, { tipo: "fuente" });
+                put(pr.fontSize?.descriptor, { tipo: "numero" });
+                if (pr.bold) put(pr.bold.descriptor, { tipo: "si" });
+            } else if (t === powerbi.visuals.FormattingComponent.ColorPicker) put(pr.descriptor, { tipo: "color" });
+            else if (t === powerbi.visuals.FormattingComponent.ToggleSwitch) put(pr.descriptor, { tipo: "si" });
+            else if (t === powerbi.visuals.FormattingComponent.NumUpDown) put(pr.descriptor, { tipo: "numero" });
+            else if (t === powerbi.visuals.FormattingComponent.Dropdown) put(pr.descriptor, { tipo: "lista", valores: (pr.items || []).map((i: any) => String(i.value)) });
+        }
+        return out;
+    }
+
+    /** Rangos de los números que viajan: lo que se pega fuera de rango se ignora (igual que lo haría el panel). */
+    private static readonly FORMATO_RANGO: Record<string, [number, number]> = {
+        "nodes.width": [0, 40], "nodes.gap": [0, 60], "flows.opacity": [5, 100], "flows.curvature": [0, 100], "flows.minWidth": [0, 20],
+        "labels.fontSize": [6, 40],
+    };
+
+    /** Panel de copiar/pegar formato: solo en edición, fuera del modo formato y con interacciones. El clic persiste. */
+    private renderFormatPanel(): void {
+        const vp = this.lastOptions?.viewport;
+        const pedido = !!vp && this.isEditing() && !this.formatMode && this.s.copyFormat && this.canInteract;
+        if (!pedido) {
+            if (this.panelFormato) { this.panelFormato.el.remove(); this.panelFormato = null; }   // al cerrarlo se olvida lo pegado
+            return;
+        }
+        const objetos = () => this.lastDv?.metadata?.objects as any;
+        const spec = () => this.formatSpec();
+        this.panelFormato = this.panelFormato || crearPanelFormato({
+            visual: "sankey", nombre: "Sankey Diagram", locale: String((this.host as any).locale || "en-US"), spec, objetos,
+            aplicar: nuevo => this.host.persistProperties(cambiosFormato(nuevo, objetos(), spec(), { style: { copyFormat: false } }) as any),
+            cerrar: () => this.host.persistProperties({ merge: [{ objectName: "style", selector: null as any, properties: { copyFormat: false } }] }),
+        });
+        const hc = this.hc();
+        this.panelFormato.colores(hc.on ? { fondo: hc.bg, texto: hc.fg, borde: hc.sel } : null);
+        if (this.panelFormato.el.parentNode !== this.root) this.root.appendChild(this.panelFormato.el);
+    }
+
     // ── Asistente de configuración ────────────────────────────────────────────
 
     /**
@@ -2316,7 +2383,8 @@ export class Visual implements IVisual {
             ...PRO_STYLES.map(k => [k, "Enum_tpl_" + k, k.charAt(0).toUpperCase() + k.slice(1) + " (Pro)"] as [string, string, string])];
 
         return { cards: [
-            card("style", "Style template", [dd("style", "template", "Template", s.template, tpls), tog("style", "guide", "Setup guide", s.guide)]),
+            card("style", "Style template", [dd("style", "template", "Template", s.template, tpls), tog("style", "guide", "Setup guide", s.guide),
+                tog("style", "copyFormat", "Copy or paste format", s.copyFormat)]),
             card("order", "Sorting", [
                 dd("order", "nodeOrder", "Node order", s.nodeOrder, [["model", "Enum_no_model", "Data model"], ["name", "Enum_no_name", "Name"], ["value", "Enum_no_value", "Value"],
                     ["crossings", "Enum_no_crossings", "Minimize crossings (reorders when you filter)"], ["custom", "Enum_no_custom", "Custom (drag nodes up or down)"]]),

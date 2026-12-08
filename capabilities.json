@@ -429,6 +429,13 @@
           "type": {
             "bool": true
           }
+        },
+        "copyFormat": {
+          "displayName": "Copy or paste format",
+          "displayNameKey": "Prop_style_copyFormat",
+          "type": {
+            "bool": true
+          }
         }
       }
     },

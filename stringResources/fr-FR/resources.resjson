@@ -33,6 +33,7 @@
   "Prop_labels_fontSize": "Taille du texte",
   "Prop_labels_units": "Unités d’affichage",
   "Prop_status_show": "Afficher",
+  "Prop_style_copyFormat": "Copier ou coller la mise en forme",
   "Prop_style_guide": "Guide de configuration",
   "Prop_style_template": "Modèle",
   "Role_panel": "Multiples petits (Pro)",

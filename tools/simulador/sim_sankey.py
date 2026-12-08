@@ -347,6 +347,37 @@ async def run(b):
             _, r = await scene(b, f"largo_{nm}_{W}x{H}", d, W, H, de, extra=lambda pg: pg.evaluate(OVER))
             check(f"largo {nm} {W}x{H}: textos sin pisarse y con nombres de nodo", not r["o"] and r["labs"] > 0, f"textos={r['n']} etiquetas={r['labs']} pisados={r['o'][:3]}")
 
+    # Plantillas de formato (F13): copiar en A, pegar en B. Viaja el aspecto; lo del dato y los textos de B se quedan.
+    C = lambda h: {"solid": {"color": h}}
+    FA = {"style": {"template": "classic", "copyFormat": True, "guide": False}, "flows": {"opacity": 60, "colorBy": "target"},
+          "labels": {"fontSize": 11, "color": C("#112233"), "units": "millions"}, "order": {"nodeOrder": "value"},
+          "balance": {"incomeColor": C("#00AA00"), "totalLabel": "Total X", "costsAs": "positive"}, "accessibility": {"focusWidth": 4}}
+    FB = {"style": {"copyFormat": True, "guide": False}, "labels": {"bold": True, "units": "thousands"}, "order": {"nodeOrder": "name"},
+          "balance": {"totalLabel": "Mine"}}
+    async def copia(pg):
+        await pg.evaluate("() => { document.execCommand = () => false; }")
+        await pg.click(".tcviz-formato button:text('Copy this format')")
+        return await pg.input_value(".tcviz-formato textarea")
+    _, txt = await scene(b, "formato_copiar", d_bal(objects=FA), 900, 520, lic, view=1, extra=copia)
+    j = json.loads(txt)["objects"] if txt else {}
+    check("formato: copia el aspecto y deja fuera unidades, orden, textos, costes y accesibilidad",
+          j.get("labels") == {"fontSize": 11, "color": "#112233"} and j.get("flows") == {"opacity": 60, "colorBy": "target"} and j.get("style") == {"template": "classic"}
+          and j.get("balance") == {"incomeColor": "#00AA00"} and "order" not in j and "accessibility" not in j, txt)
+    async def pega(pg):
+        await pg.fill(".tcviz-formato textarea", txt)
+        en = await pg.is_enabled(".tcviz-formato button:text('Apply')")
+        await pg.click(".tcviz-formato button:text('Apply')")
+        return en, await pg.evaluate("() => __persist")
+    _, (en, pers) = await scene(b, "formato_pegar", d_bal(objects=FB), 900, 520, lic, view=1, extra=pega)
+    rep = {r["objectName"]: r["properties"] for r in (pers[-1].get("replace") or [])} if pers else {}
+    rem = {r["objectName"]: r["properties"] for r in (pers[-1].get("remove") or [])} if pers else {}
+    check("formato: una llamada; queda el aspecto de A y se conserva lo de B que no viaja",
+          en and len(pers) == 1 and rep.get("labels") == {"units": "thousands", "fontSize": 11, "color": "#112233"} and rep.get("style") == {"guide": False, "template": "classic", "copyFormat": False}
+          and rep.get("balance") == {"totalLabel": "Mine", "incomeColor": "#00AA00"} and "order" not in rep and not rem, json.dumps(pers, ensure_ascii=False))
+    async def hay(pg): return await pg.locator(".tcviz-formato").count()
+    _, nr = await scene(b, "formato_lectura", d_bal(objects=FA), 900, 520, lic, view=0, extra=hay)
+    check("formato: el panel no sale en lectura", nr == 0, str(nr))
+
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":
         async def wm(pg): return await pg.evaluate("() => getComputedStyle(document.querySelector('.tcviz-wm')).display")

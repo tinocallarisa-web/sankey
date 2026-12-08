@@ -33,6 +33,7 @@
   "Prop_labels_fontSize": "文本大小",
   "Prop_labels_units": "显示单位",
   "Prop_status_show": "显示",
+  "Prop_style_copyFormat": "复制或粘贴格式",
   "Prop_style_guide": "设置向导",
   "Prop_style_template": "模板",
   "Role_panel": "小型序列图 (Pro)",
