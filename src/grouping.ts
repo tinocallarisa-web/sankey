@@ -8,6 +8,9 @@
  *  - Collapse downstream (gratis, modo etapas): todo lo que viene después de un nodo se resume en «From X (n)», con n = nodos
  *    distintos que quedan dentro; la fila termina ahí.
  *
+ * By field (Pro, rol Node group): el campo es un padre de los nodos (Región dentro de Zona). En etapas se aplica a la etapa
+ *    cuyos valores pertenecen cada uno a un solo grupo (la más fina si hay varias); en pares, a los destinos puros o, si no
+ *    encajan, a los orígenes puros; en balance no se aplica (allí está Concept group). Cada grupo se despliega por separado.
  * (Blank) nunca entra en un grupo: esconder el dato que falta dentro de «Other» no sería honesto.
  * El volumen se conserva siempre: un grupo suma sus miembros y lleva todas sus filas (la selección filtra todas).
  * Pares: solo se agrupan orígenes puros (sin entradas) y destinos puros (sin salidas); un nodo intermedio agrupado crearía
@@ -17,13 +20,14 @@
 import { SEP } from "./model";
 
 export interface GroupOpts {
-    mode: string;            // "off" | "small"
+    mode: string;            // "off" | "small" | "field"
     pct: number;             // % de la etapa
     topN: number;            // 0 = sin tope
     label: string;           // «Other»
     fromLabel: string;       // «From»
     expanded: Set<string>;   // ids de grupo desplegados
     collapsed: Set<string>;  // claves de nodo plegadas (etapas)
+    field?: ((i: number) => string | null) | null; // valor del rol Node group en la fila i
 }
 
 export interface GroupInfo { id: string; members: string[]; }
@@ -42,6 +46,8 @@ export interface GroupOut {
     from: Map<string, string>;
     /** Nodos escondidos dentro de grupos plegados. */
     hidden: number;
+    /** By field sin sitio donde aplicarse: "nostage" (ninguna etapa cabe en el campo) o "balance". */
+    fieldNote: string;
 }
 
 const ZW = "​"; // distingue dos grupos con el mismo texto visible (pares: orígenes / destinos; balance: ingresos / costes)
@@ -62,11 +68,53 @@ function smallSet(sums: Map<string, number>, pct: number, topN: number, total?: 
 
 const add = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) || 0) + v);
 
+/** nombre → grupo si cada nombre tiene un solo grupo en todas sus filas (y hay menos grupos que nombres); si no, null. */
+function nesting(n: number, ok: (i: number) => boolean, name: (i: number) => string | null, field: (i: number) => string | null): Map<string, string> | null {
+    const m = new Map<string, string>();
+    for (let i = 0; i < n; i++) {
+        if (!ok(i)) continue;
+        const nm = name(i), g = field(i);
+        if (nm === null || g === null) continue;
+        const prev = m.get(nm);
+        if (prev === undefined) m.set(nm, g);
+        else if (prev !== g) return null;
+    }
+    return m.size && new Set(m.values()).size < m.size ? m : null;
+}
+
+/**
+ * Aplica By field sobre un mapa nombre → grupo: cada grupo con dos o más miembros se pliega en «Grupo (+k)» salvo que
+ * esté desplegado. `keyOf` da la clave de nodo de un nombre; `prefix`, el id del grupo.
+ */
+function applyField(nest: Map<string, string>, prefix: string, suffix: string, keyOf: (nm: string) => string, o: GroupOpts, out: GroupOut, into: Map<string, string>): void {
+    const by = new Map<string, string[]>();
+    nest.forEach((g, nm) => { const a = by.get(g); if (a) a.push(nm); else by.set(g, [nm]); });
+    by.forEach((names, g) => {
+        if (names.length < 2) return;
+        const id = prefix + SEP + g;
+        const members = names.map(keyOf);
+        if (o.expanded.has(id)) { out.expandedMembers.set(id, members); return; }
+        const gname = g + " (+" + names.length + ")" + suffix;
+        names.forEach(nm => into.set(nm, gname));
+        out.groups.set(keyOf(gname), { id, members });
+        out.hidden += names.length;
+    });
+}
+
 export function groupStages(n: number, K: number, value: (i: number) => number | null, stage: (c: number, i: number) => string | null, o: GroupOpts): GroupOut {
-    const out: GroupOut = { groups: new Map(), expandedMembers: new Map(), from: new Map(), hidden: 0 };
+    const out: GroupOut = { groups: new Map(), expandedMembers: new Map(), from: new Map(), hidden: 0, fieldNote: "" };
     const pos = (i: number) => { const v = value(i); return v !== null && isFinite(v) && v > 0 ? v : 0; };
     // 1. Agrupar pequeños por etapa.
     const rename: Map<string, string>[] = Array.from({ length: K }, () => new Map());
+    if (o.mode === "field" && o.field) {
+        let best: Map<string, string> | null = null, bestC = -1;
+        for (let c = 0; c < K; c++) {
+            const nest = nesting(n, i => pos(i) > 0, i => stage(c, i), o.field);
+            if (nest && (!best || nest.size > best.size)) { best = nest; bestC = c; }
+        }
+        if (best) applyField(best, "f" + bestC, "", nm => "s" + bestC + SEP + nm, o, out, rename[bestC]);
+        else out.fieldNote = "nostage";
+    }
     if (o.mode === "small") {
         for (let c = 0; c < K; c++) {
             const sums = new Map<string, number>();
@@ -121,7 +169,7 @@ export function groupStages(n: number, K: number, value: (i: number) => number |
 }
 
 export function groupPairs(n: number, value: (i: number) => number | null, src: (i: number) => string, tgt: (i: number) => string, o: GroupOpts): GroupOut {
-    const out: GroupOut = { groups: new Map(), expandedMembers: new Map(), from: new Map(), hidden: 0 };
+    const out: GroupOut = { groups: new Map(), expandedMembers: new Map(), from: new Map(), hidden: 0, fieldNote: "" };
     const inS = new Map<string, number>(), outS = new Map<string, number>();
     let flowTot = 0;
     for (let i = 0; i < n; i++) {
@@ -147,13 +195,23 @@ export function groupPairs(n: number, value: (i: number) => number | null, src: 
         side(pureSrc, "psrc", ZW, rs);
         side(pureTgt, "ptgt", "", rt);
     }
+    if (o.mode === "field" && o.field) {
+        const ok = (i: number) => { const v = value(i); return v !== null && isFinite(v) && v > 0; };
+        const pureT = (i: number) => (ok(i) && !outS.has(tgt(i)) ? tgt(i) : null);
+        const pureS = (i: number) => (ok(i) && !inS.has(src(i)) ? src(i) : null);
+        const nt = nesting(n, ok, pureT, o.field);
+        const ns = nt ? null : nesting(n, ok, pureS, o.field);
+        if (nt) applyField(nt, "pft", "", nm => "p" + SEP + nm, o, out, rt);
+        else if (ns) applyField(ns, "pfs", ZW, nm => "p" + SEP + nm, o, out, rs);
+        else out.fieldNote = "nostage";
+    }
     out.src = i => { const nm = src(i); return rs.get(nm) ?? nm; };
     out.tgt = i => { const nm = tgt(i); return rt.get(nm) ?? nm; };
     return out;
 }
 
 export function groupBalance(n: number, value: (i: number) => number | null, concept: (i: number) => string, costsPositive: boolean, o: GroupOpts): GroupOut {
-    const out: GroupOut = { groups: new Map(), expandedMembers: new Map(), from: new Map(), hidden: 0 };
+    const out: GroupOut = { groups: new Map(), expandedMembers: new Map(), from: new Map(), hidden: 0, fieldNote: "" };
     const sign = (i: number) => { let v = value(i); if (v === null || !isFinite(v) || v === 0) return 0; if (costsPositive) v = -v; return v > 0 ? 1 : -1; };
     const inc = new Map<string, number>(), cost = new Map<string, number>();
     for (let i = 0; i < n; i++) {
@@ -175,6 +233,7 @@ export function groupBalance(n: number, value: (i: number) => number | null, con
         side(inc, "binc", "i", "", ri);
         side(cost, "bcost", "c", ZW, rc);
     }
+    if (o.mode === "field") out.fieldNote = "balance";
     out.concept = i => { const nm = concept(i); const sg = sign(i); return (sg > 0 ? ri.get(nm) : sg < 0 ? rc.get(nm) : undefined) ?? nm; };
     return out;
 }

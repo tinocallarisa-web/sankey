@@ -28,7 +28,7 @@ import { LANDING_ICON } from "./landingIcon";
 import { createProWatermark, renderProWatermark } from "./comun/watermark";
 import { styleSeriesColor } from "./comun/paleta";
 import { FONT_STACK, fontStack, ptToPx, TEXT_DEFAULTS, formatterFor, formatPercent } from "./comun/tipografia";
-import { buildModel, Model, MNode, MLink, DataMode } from "./model";
+import { buildModel, Model, MNode, MLink, DataMode, SEP } from "./model";
 import { layout, ribbonPath, backPath, LayoutOut, LNode, Rect } from "./layout";
 import { groupStages, groupPairs, groupBalance, GroupOut } from "./grouping";
 
@@ -85,7 +85,7 @@ const URL_VIDEO = "";
 interface Settings {
     template: string; guide: boolean;
     nodeOrder: string; blankStage: string; lockLayout: boolean; savedOrder: string;
-    groupMode: string; groupPct: number; groupTopN: number; groupLabel: string;
+    groupMode: string; groupPct: number; groupTopN: number; groupLabel: string; groupRemember: boolean; groupState: string;
     nodeFill: string; nodeWidth: number; nodeGap: number; nodeShape: string;
     flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number;
     labels: boolean; labelContent: string; flowLabels: boolean; flowContent: string; headers: boolean;
@@ -102,7 +102,7 @@ const DEFAULTS: Settings = {
     template: "report", guide: true,
     nodeOrder: "model", blankStage: "blank", lockLayout: false, savedOrder: "",
     // Agrupar apagado por defecto: nada se esconde sin que el autor lo pida.
-    groupMode: "off", groupPct: 3, groupTopN: 0, groupLabel: "",
+    groupMode: "off", groupPct: 3, groupTopN: 0, groupLabel: "", groupRemember: false, groupState: "",
     nodeFill: "", nodeWidth: 0, nodeGap: 0, nodeShape: "bar",
     // Cintas al 38 % con el color del origen (SPEC §3: 35–40 %); en balance, por signo.
     flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto", flowMinWidth: 0,
@@ -121,6 +121,7 @@ const PROPS: Record<keyof Settings, [string, string]> = {
     template: ["style", "template"], guide: ["style", "guide"],
     nodeOrder: ["order", "nodeOrder"], blankStage: ["order", "blankStage"], lockLayout: ["order", "lockLayout"], savedOrder: ["order", "saved"],
     groupMode: ["clustering", "mode"], groupPct: ["clustering", "threshold"], groupTopN: ["clustering", "topN"], groupLabel: ["clustering", "label"],
+    groupRemember: ["clustering", "remember"], groupState: ["clustering", "state"],
     nodeFill: ["nodes", "fill"], nodeWidth: ["nodes", "width"], nodeGap: ["nodes", "gap"], nodeShape: ["nodes", "shape"],
     flowColorBy: ["flows", "colorBy"], flowFill: ["flows", "fill"], flowOpacity: ["flows", "opacity"], flowCurv: ["flows", "curvature"],
     arrows: ["flows", "arrows"], flowMinWidth: ["flows", "minWidth"],
@@ -272,6 +273,13 @@ export class Visual implements IVisual {
     private expandedGroups = new Set<string>();
     private collapsedDown = new Set<string>();
     private grp: GroupOut | null = null;
+    /**
+     * Estado guardado: se aplica solo cuando llega del informe uno distinto del último visto y que no escribimos nosotros
+     * (si no, el repintado del clic, con el update() anterior, deshacía el propio clic).
+     */
+    private stateSeen: string | null = null;
+    private stateWritten = new Set<string>();
+    private stateTimer: number | null = null;
     private localOrderSrc = "";
     private persistTimer: number | null = null;
     private dragging = false;
@@ -484,6 +492,7 @@ export class Visual implements IVisual {
     private attemptedPro(): ProFeature[] {
         const out: ProFeature[] = [];
         if (PRO_STYLES.indexOf(this.s.template) >= 0) out.push({ id: "style", label: this.t("Feat_style", "style templates") });
+        if (this.s.groupMode === "field" && this.roleBound("nodeGroup")) out.push({ id: "nodeGroup", label: this.t("Feat_nodeGroup", "group nodes by field") });
         return out;
     }
 
@@ -496,6 +505,7 @@ export class Visual implements IVisual {
             const raw = readSettings({ ...objs, style: { ...(objs["style"] || {}), template: "report" } });
             s = { ...raw, template: "report" };
         }
+        if (s.groupMode === "field") s.groupMode = "off"; // lector Free: todo desplegado (y la nota lo dice)
         return s;
     }
 
@@ -619,7 +629,17 @@ export class Visual implements IVisual {
         const stageF = stageCols.length ? ((c: number, i: number) => { const v = stageCols[c].values[i]; return v === null || v === undefined || v === "" ? null : lab(stageCols[c], i); }) : undefined;
         const conceptF = conceptCol ? ((i: number) => lab(conceptCol, i)) : undefined;
         // Agrupar pequeños y plegar ramas (NET07/08): cambian los nombres antes del modelo; el volumen se conserva.
-        const gOpts = { mode: s.groupMode, pct: clamp(s.groupPct, 0, 50), topN: Math.round(clamp(s.groupTopN, 0, 1000)),
+        if (s.groupRemember && s.groupState !== this.stateSeen) {
+            this.stateSeen = s.groupState;
+            if (!this.stateWritten.has(s.groupState)) try {
+                const st = JSON.parse(s.groupState || "{}");
+                this.expandedGroups = new Set(Array.isArray(st.e) ? st.e.filter((x: unknown) => typeof x === "string") : []);
+                this.collapsedDown = new Set(Array.isArray(st.c) ? st.c.filter((x: unknown) => typeof x === "string") : []);
+            } catch { /* estado ilegible: se ignora */ }
+        }
+        const ngCol = byRole("nodeGroup")[0];
+        const gOpts = { field: ngCol ? ((i: number) => { const v = ngCol.values[i]; return v === null || v === undefined || v === "" ? null : lab(ngCol, i); }) : null,
+            mode: s.groupMode, pct: clamp(s.groupPct, 0, 50), topN: Math.round(clamp(s.groupTopN, 0, 1000)),
             label: String(s.groupLabel || "").trim() || this.t("UI_Other", "Other"), fromLabel: this.t("UI_From", "From"),
             expanded: this.expandedGroups, collapsed: this.collapsedDown };
         const grp = this.mode === "stages" ? groupStages(n, stageCols.length, valueOf, stageF, gOpts)
@@ -712,7 +732,7 @@ export class Visual implements IVisual {
             : s.template === "classic" || !this.themePal.length ? CLASSIC.slice() : this.themePal.slice();
         const byName = new Map<string, string>();
         const usedByCol: string[][] = Array.from({ length: model.ncol }, () => []);
-        const palColor = (nd: MNode): string => {
+        const palColor = (nd: { name: string; col: number }): string => {
             const prev = byName.get(nd.name);
             if (prev) return prev; // mismo nombre en dos etapas: mismo color
             const near: string[] = [];
@@ -750,16 +770,24 @@ export class Visual implements IVisual {
             if (!c && s.nodeFill) c = s.nodeFill;
             if (!c) c = kindColor(nd);
             // Grupo y rama plegada: gris neutro, para que no se lean como una categoría más.
-            if (!c && (this.grp?.groups.has(nd.key) || this.grp?.from.has(nd.key))) c = look?.grid ?? "#A19F9D";
+            // No entran en el reparto (no ocupan color): así agrupar o desplegar no cambia el color de los demás.
+            if (!c && (this.grp?.groups.has(nd.key) || this.grp?.from.has(nd.key))) { this.colors.set(nd.key, hc.on ? hc.fg : (look?.grid ?? "#A19F9D")); continue; }
             if (!c) { pending.push(nd); continue; }
             usedByCol[nd.col].push(c);
             this.colors.set(nd.key, hc.on ? hc.fg : c);
         }
-        pending.sort((a, b) => a.col - b.col || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.key < b.key ? -1 : 1));
-        for (const nd of pending) {
+        // Los miembros escondidos dentro de un grupo reservan su color en la columna del grupo, como si se vieran.
+        const ghosts: { key: string; name: string; col: number }[] = [];
+        this.grp?.groups.forEach((g, gk) => {
+            const gn = model.byKey.get(gk);
+            if (gn) for (const mk of g.members) ghosts.push({ key: "", name: mk.slice(mk.lastIndexOf(SEP) + 1), col: gn.col });
+        });
+        const queue = (pending as { key: string; name: string; col: number }[]).concat(ghosts);
+        queue.sort((a, b) => a.col - b.col || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.key < b.key ? -1 : 1));
+        for (const nd of queue) {
             const c = palColor(nd);
             usedByCol[nd.col].push(c);
-            this.colors.set(nd.key, hc.on ? hc.fg : c);
+            if (nd.key) this.colors.set(nd.key, hc.on ? hc.fg : c);
         }
         const neutral = look?.grid ?? "#B3B0AD";
         // Franjas: la primera (o última) etapa de cada fila decide su color; la cinta conserva su grosor total.
@@ -1302,6 +1330,16 @@ export class Visual implements IVisual {
     /** Cambia el estado de agrupar/plegar y repinta sin eventos de render (como hover o licencia). */
     private regroup(change: () => void): void {
         change();
+        if (this.s.groupRemember) {
+            const json = JSON.stringify({ e: Array.from(this.expandedGroups), c: Array.from(this.collapsedDown) });
+            if (this.stateWritten.size > 50) this.stateWritten.clear();
+            this.stateWritten.add(json);
+            if (this.stateTimer !== null) window.clearTimeout(this.stateTimer);
+            this.stateTimer = window.setTimeout(() => {
+                this.stateTimer = null;
+                if (!this.destroyed) this.host.persistProperties({ merge: [{ objectName: "clustering", selector: null as any, properties: { state: json } }] });
+            }, 250);
+        }
         this.host.tooltipService.hide({ immediately: true, isTouchEvent: false });
         this.readData();
         this.draw();
@@ -1452,12 +1490,16 @@ export class Visual implements IVisual {
         }
         if (this.grp?.hidden) msgs.push(this.t("UI_Grouped", "Nodes grouped:") + " " + this.grp.hidden);
         if (this.grp?.from.size) msgs.push(this.t("UI_Collapsed", "Branches collapsed:") + " " + this.grp.from.size);
+        if (this.grp?.fieldNote === "nostage") msgs.push(this.t("UI_NoNest", "Node group: no stage fits inside this field"));
+        if (this.grp?.fieldNote === "balance") msgs.push(this.t("UI_NodeGroupBal", "Node group does not apply to a balance"));
+        if (this.isEditing() && !this.formatMode && this.roleBound("nodeGroup") && this.s.groupMode !== "field")
+            msgs.push(this.t("UI_NodeGroupOff", "Node group is set: choose Group nodes → By field"));
         if (this.localKeys) msgs.push(this.t("UI_LocalSel", "Too many rows to filter other visuals, selection shown here only:") + " " + this.localRows);
         const wanted = this.attemptedPro();
         if (!this.proActive && wanted.length && !this.isEditing())
             msgs.push(this.t("UI_ReadingFree", "Pro features not applied in reading view:") + " " + wanted.map(w => w.label).join(", "));
         if (this.isEditing() && !this.formatMode) {
-            const later = [["nodeGroup", "Role_nodeGroup", "Node group (Pro)"], ["comparison", "Role_comparison", "Comparison (Pro)"],
+            const later = [["comparison", "Role_comparison", "Comparison (Pro)"],
                 ["panel", "Role_panel", "Small multiples (Pro)"], ["conceptGroup", "Role_conceptGroup", "Concept group (Pro)"]]
                 .filter(([r]) => this.roleBound(r)).map(([, k, fb]) => this.t(k, fb));
             if (later.length) msgs.push(this.t("UI_NotYet", "Not used yet in this version:") + " " + later.join(", "));
@@ -2261,10 +2303,11 @@ export class Visual implements IVisual {
                     ["end", "Enum_bs_end", "End the path"]]),
             ]),
             card("clustering", "Node clustering", [
-                dd("clustering", "mode", "Group nodes", s.groupMode, [["off", "Enum_gm_off", "Off"], ["small", "Enum_gm_small", "Small nodes"]]),
+                dd("clustering", "mode", "Group nodes", s.groupMode, [["off", "Enum_gm_off", "Off"], ["small", "Enum_gm_small", "Small nodes"], ["field", "Enum_gm_field", "By field (Pro)"]]),
                 num("clustering", "threshold", "Small: below % of the stage", s.groupPct),
                 num("clustering", "topN", "Keep the top N per stage (0 = all)", s.groupTopN),
                 txt("clustering", "label", "Group label (empty = automatic)", s.groupLabel),
+                tog("clustering", "remember", "Remember expanded and collapsed", s.groupRemember),
             ]),
             card("nodes", "Nodes", [
                 fx("nodes", "Color (fx)", s.nodeFill),

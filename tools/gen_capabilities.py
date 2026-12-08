@@ -72,10 +72,15 @@ OBJECTS = [
                                                           ("end", "Enum_bs_end", "End the path"))),
     ]),
     ("clustering", "Node clustering", [
-        ("mode", "Group nodes", E(("off", "Enum_gm_off", "Off"), ("small", "Enum_gm_small", "Small nodes"))),
+        ("mode", "Group nodes", E(("off", "Enum_gm_off", "Off"), ("small", "Enum_gm_small", "Small nodes"),
+                                  ("field", "Enum_gm_field", "By field (Pro)"))),
         ("threshold", "Small: below % of the stage", "num"),
         ("topN", "Keep the top N per stage (0 = all)", "num"),
         ("label", "Group label (empty = automatic)", "text"),
+        # Guarda qué grupos están desplegados y qué ramas plegadas (al soltar el clic, nunca en update()).
+        ("remember", "Remember expanded and collapsed", "bool"),
+        # Oculto: JSON {e: ids desplegados, c: claves plegadas}.
+        ("state", "Saved state", "text"),
     ]),
     ("nodes", "Nodes", [
         # fx: regla por fila (ConstantOrRule + selector comodín + altConstantValueSelector null). El color fijo pinta todos.

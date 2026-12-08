@@ -1,5 +1,6 @@
 {
  "Feat_style": "style templates",
+ "Feat_nodeGroup": "group nodes by field",
  "UI_Blank": "(Blank)",
  "UI_Other": "Other",
  "UI_From": "From",
@@ -24,6 +25,9 @@
  "UI_BothSigns": "Concepts with both signs, not netted:",
  "UI_Grouped": "Nodes grouped:",
  "UI_Collapsed": "Branches collapsed:",
+ "UI_NoNest": "Node group: no stage fits inside this field",
+ "UI_NodeGroupBal": "Node group does not apply to a balance",
+ "UI_NodeGroupOff": "Node group is set: choose Group nodes → By field",
  "UI_LocalSel": "Too many rows to filter other visuals, selection shown here only:",
  "UI_ReadingFree": "Pro features not applied in reading view:",
  "UI_NotYet": "Not used yet in this version:",

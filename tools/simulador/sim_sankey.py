@@ -292,6 +292,39 @@ async def run(b):
     check("agrupar en pares y balance: aparece un grupo y la línea de estado lo cuenta", any(x.startswith("Other (+") for x in labs) and any(x.startswith("Other (+") for x in labsb) and "Nodes grouped:" in n,
           f"pares {[x for x in labs if x.startswith('Other')]} · balance {[x for x in labsb if x.startswith('Other')]} · {n}")
 
+    # ── By field (Pro), recordar el estado y colores estables ──
+    ZONA = {"Barcelona": "Costa", "Tarragona": "Costa", "Girona": "Interior", "Lleida": "Interior"}
+    EZ = ETAPAS.copy(); EZ["Zona"] = EZ["Región"].map(ZONA)
+    def d_zona(**kw): return dv(EZ, [("Canal", "stages"), ("Región", "stages"), ("Familia", "stages"), ("Zona", "nodeGroup")], "Valor", **kw)
+    if MODE == "pro":
+        async def campo(pg):
+            out = {"labs0": await pg.evaluate(LABS), "note0": await pg.evaluate(NOTE)}
+            await pg.click("g.tcsk-badge:not(.tcsk-badge-h)")
+            await pg.wait_for_timeout(400)
+            out["note1"] = await pg.evaluate(NOTE)
+            out["persist"] = await pg.evaluate("() => __persist.map(c => c.merge[0]).filter(m => m.objectName === 'clustering').map(m => m.properties.state)")
+            return out
+        _, r = await scene(b, "etapas_por_campo", d_zona(objects={"clustering": {"mode": "field", "remember": True}}), 1200, 700, lic, view=1, extra=campo)
+        zl = sorted(x for x in r["labs0"] if x.startswith(("Costa", "Interior")))
+        check("by field: Región agrupada en Costa (+2) e Interior (+2); desplegar uno guarda el estado",
+              zl == ["Costa (+2)", "Interior (+2)"] and "Nodes grouped: 4" in r["note0"] and "Nodes grouped: 2" in r["note1"] and r["persist"],
+              f"{zl} · {r['note0']} → {r['note1']} · persist={r['persist'][-1:] if r['persist'] else None}")
+        st = r["persist"][-1] if r["persist"] else "{}"
+        _, labs2 = await scene(b, "etapas_por_campo_recordado", d_zona(objects={"clustering": {"mode": "field", "remember": True, "state": st}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(LABS))
+        z2 = [x for x in labs2 if x.startswith(("Costa", "Interior"))]
+        check("remember: al abrir con el estado guardado, el grupo sigue desplegado", len(z2) == 1, str(z2))
+    else:
+        n, labs = await scene(b, "free_por_campo_lectura", d_zona(objects={"clustering": {"mode": "field"}}), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(LABS))
+        check("free en lectura: By field no se aplica y la línea de estado lo dice",
+              not [x for x in labs if x.startswith(("Costa", "Interior"))] and "not applied" in n, n)
+
+    FILLS = """() => Object.fromEntries(Array.from(document.querySelectorAll('g.tcsk-node')).map(g => [g.getAttribute('aria-label').split(',')[0], g.querySelector('rect').getAttribute('fill')]))"""
+    _, f0 = await scene(b, "etapas_colores_sin", d_stages(), 1200, 700, lic, extra=lambda pg: pg.evaluate(FILLS))
+    _, f1 = await scene(b, "etapas_colores_con", d_stages(objects={"clustering": {"mode": "small", "threshold": 15}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(FILLS))
+    same = [k for k in f1 if k in f0 and not k.startswith("Other")]
+    diff = [k for k in same if f0[k] != f1[k]]
+    check("colores: agrupar no cambia el color de los demás nodos", same and not diff, f"distintos: {diff}")
+
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":
         async def wm(pg): return await pg.evaluate("() => getComputedStyle(document.querySelector('.tcviz-wm')).display")

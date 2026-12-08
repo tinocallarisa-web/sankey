@@ -526,6 +526,11 @@
                 "value": "small",
                 "displayName": "Small nodes",
                 "displayNameKey": "Enum_gm_small"
+              },
+              {
+                "value": "field",
+                "displayName": "By field (Pro)",
+                "displayNameKey": "Enum_gm_field"
               }
             ]
           }
@@ -547,6 +552,20 @@
         "label": {
           "displayName": "Group label (empty = automatic)",
           "displayNameKey": "Prop_clustering_label",
+          "type": {
+            "text": true
+          }
+        },
+        "remember": {
+          "displayName": "Remember expanded and collapsed",
+          "displayNameKey": "Prop_clustering_remember",
+          "type": {
+            "bool": true
+          }
+        },
+        "state": {
+          "displayName": "Saved state",
+          "displayNameKey": "Prop_clustering_state",
           "type": {
             "text": true
           }
