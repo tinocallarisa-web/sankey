@@ -56,5 +56,6 @@
   "UI_ProPreview": "Anteprima Pro",
   "UI_ReadingFree": "Funzioni Pro non applicate in visualizzazione lettura:",
   "UI_Show": "Mostra",
-  "UI_TextColor": "Colore testo"
+  "UI_TextColor": "Colore testo",
+  "UI_IncomeLoss": "Ricavi e perdita"
 }

@@ -28,9 +28,14 @@ export interface LLink {
     th: number;
     /** Cinta hacia delante: paradas desde el borde derecho del origen hasta el borde izquierdo del destino. */
     stops: Stop[];
-    /** Retorno (ciclo o A→A): salida por la derecha del origen, carril bajo el diagrama, entrada por la izquierda del destino. */
-    back: { x0: number; y0: number; x1: number; y1: number; lane: number } | null;
+    /**
+     * Retorno (ciclo o A→A): salida por la derecha del origen, carril por encima o por debajo del diagrama (el lado que
+     * menos nodos cruza), entrada por la izquierda del destino.
+     */
+    back: BackGeom | null;
 }
+
+export interface BackGeom { x0: number; y0: number; x1: number; y1: number; lane: number; up: boolean; }
 
 export interface LayoutOpts {
     order: string;
@@ -64,9 +69,9 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
     // Cadenas de segmentos (con ficticios) por cinta hacia delante.
     const chains = new Map<string, string[]>();
     const segs: Seg[] = [];
-    let backTotal = 0, nBack = 0;
+    let backTotal = 0;
     for (const l of linksIn) {
-        if (l.back || l.self) { backTotal += l.value; nBack++; continue; }
+        if (l.back || l.self) { backTotal += l.value; continue; }
         const a = slot.get(l.s), b = slot.get(l.t);
         if (!a || !b) continue;
         const chain = [a.key];
@@ -116,13 +121,28 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
         }
     }
 
+    // ── Lado de cada retorno: el que tenga menos masa entre el nodo y el borde, sumando origen y destino ──
+    // (los tramos verticales del retorno pasan junto a esos nodos y cruzan sus cintas). Empate: abajo.
+    const up = new Map<string, boolean>();
+    let upTotal = 0, nUp = 0, downTotal = 0, nDown = 0;
+    {
+        const massAbove = (key: string) => { const sl = slot.get(key); return cols[sl.col].filter(x => x.ord < sl.ord).reduce((t, x) => t + x.size, 0); };
+        const massBelow = (key: string) => { const sl = slot.get(key); return cols[sl.col].filter(x => x.ord > sl.ord).reduce((t, x) => t + x.size, 0); };
+        for (const l of linksIn) {
+            if (!(l.back || l.self) || !slot.has(l.s) || !slot.has(l.t)) continue;
+            const isUp = massAbove(l.s) + massAbove(l.t) < massBelow(l.s) + massBelow(l.t);
+            up.set(l.key, isUp);
+            if (isUp) { upTotal += l.value; nUp++; } else { downTotal += l.value; nDown++; }
+        }
+    }
+
     // ── Escala única ──
     const gapOf = (n: number) => n > 1 ? Math.min(o.gap, (area.h * 0.4) / (n - 1)) : 0;
     let k = Infinity;
     for (const list of cols) {
         if (!list.length) continue;
         const sum = list.reduce((t, s) => t + s.size, 0) + backTotal;
-        const room = area.h - gapOf(list.length) * (list.length - 1) - (nBack ? o.lanePad * (nBack + 1) : 0);
+        const room = area.h - gapOf(list.length) * (list.length - 1) - (nUp ? o.lanePad * (nUp + 1) : 0) - (nDown ? o.lanePad * (nDown + 1) : 0);
         if (sum > 0) k = Math.min(k, Math.max(0, room) / sum);
     }
     if (!isFinite(k)) k = 0;
@@ -132,13 +152,15 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
     const span = Math.max(0, area.w - o.nodeW);
     for (let c = 0; c < ncol; c++) colX.push(area.x + (ncol === 1 ? span / 2 : (span * c) / (ncol - 1)));
     const nodes = new Map<string, LNode>();
-    const backRoom = nBack ? backTotal * k + o.lanePad * (nBack + 1) : 0;
-    const usable = area.h - backRoom;
+    const upRoom = nUp ? upTotal * k + o.lanePad * (nUp + 1) : 0;
+    const downRoom = nDown ? downTotal * k + o.lanePad * (nDown + 1) : 0;
+    const usable = area.h - upRoom - downRoom;
+    const top0 = area.y + upRoom;
     for (let c = 0; c < ncol; c++) {
         const list = cols[c];
         const g = gapOf(list.length);
         const tot = list.reduce((t, s) => t + s.size * k, 0) + g * Math.max(0, list.length - 1);
-        let y = area.y + Math.max(0, (usable - tot) / 2);
+        let y = top0 + Math.max(0, (usable - tot) / 2);
         for (const s of list) {
             const h = s.size * k;
             nodes.set(s.key, { key: s.key, col: c, dummy: s.dummy, x: colX[c], y, w: o.nodeW, h });
@@ -148,25 +170,28 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
 
     // ── Apilado de cintas en cada nodo ──
     const cy = (key: string) => { const n = nodes.get(key); return n ? n.y + n.h / 2 : 0; };
-    const outAt = new Map<string, { link: string; seg: Seg | null; other: string; v: number; back: boolean }[]>();
-    const inAt = new Map<string, { link: string; seg: Seg | null; other: string; v: number; back: boolean }[]>();
-    const push = (m: typeof outAt, k2: string, e: { link: string; seg: Seg | null; other: string; v: number; back: boolean }) => {
+    // back: −1 retorno por arriba (sale por la parte alta del nodo), 0 cinta hacia delante, 1 retorno por abajo.
+    type End = { link: string; seg: Seg | null; other: string; v: number; back: number };
+    const outAt = new Map<string, End[]>();
+    const inAt = new Map<string, End[]>();
+    const push = (m: typeof outAt, k2: string, e: End) => {
         const a = m.get(k2); if (a) a.push(e); else m.set(k2, [e]);
     };
     for (const sg of segs) {
-        push(outAt, sg.a, { link: sg.link, seg: sg, other: sg.b, v: sg.v, back: false });
-        push(inAt, sg.b, { link: sg.link, seg: sg, other: sg.a, v: sg.v, back: false });
+        push(outAt, sg.a, { link: sg.link, seg: sg, other: sg.b, v: sg.v, back: 0 });
+        push(inAt, sg.b, { link: sg.link, seg: sg, other: sg.a, v: sg.v, back: 0 });
     }
     for (const l of linksIn) {
         if (!(l.back || l.self) || !nodes.has(l.s) || !nodes.has(l.t)) continue;
-        push(outAt, l.s, { link: l.key, seg: null, other: l.t, v: l.value, back: true });
-        push(inAt, l.t, { link: l.key, seg: null, other: l.s, v: l.value, back: true });
+        const b = up.get(l.key) ? -1 : 1;
+        push(outAt, l.s, { link: l.key, seg: null, other: l.t, v: l.value, back: b });
+        push(inAt, l.t, { link: l.key, seg: null, other: l.s, v: l.value, back: b });
     }
     const outY = new Map<string, number>(), inY = new Map<string, number>(); // clave link|nodo → y alta
     const stack = (m: typeof outAt, dest: Map<string, number>) => {
         m.forEach((list, nk) => {
             const n = nodes.get(nk);
-            list.sort((x, y) => (Number(x.back) - Number(y.back)) || (cy(x.other) - cy(y.other)) || cmp(x.link, y.link));
+            list.sort((x, y) => (x.back - y.back) || (cy(x.other) - cy(y.other)) || cmp(x.link, y.link));
             let y = n.y;
             for (const e of list) { dest.set(e.link + "|" + nk, y); y += e.v * k; }
         });
@@ -174,14 +199,18 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
     stack(outAt, outY); stack(inAt, inY);
 
     const links: LLink[] = [];
-    let lane = area.y + usable + o.lanePad;
+    // Carriles de abajo: del diagrama hacia fuera. De arriba: del borde hacia el diagrama, el primero el más externo.
+    let laneDown = top0 + usable + o.lanePad;
+    let laneUp = area.y + o.lanePad;
     for (const l of linksIn) {
         const th = l.value * k;
         if (l.back || l.self) {
             const s = nodes.get(l.s), t = nodes.get(l.t);
             if (!s || !t) continue;
-            links.push({ key: l.key, th, stops: [], back: { x0: s.x + s.w, y0: outY.get(l.key + "|" + l.s), x1: t.x, y1: inY.get(l.key + "|" + l.t), lane } });
-            lane += th + o.lanePad;
+            const isUp = !!up.get(l.key);
+            const lane = isUp ? laneUp : laneDown;
+            links.push({ key: l.key, th, stops: [], back: { x0: s.x + s.w, y0: outY.get(l.key + "|" + l.s), x1: t.x, y1: inY.get(l.key + "|" + l.t), lane, up: isUp } });
+            if (isUp) laneUp += th + o.lanePad; else laneDown += th + o.lanePad;
             continue;
         }
         const chain = chains.get(l.key);
@@ -195,7 +224,7 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
         }
         links.push({ key: l.key, th, stops, back: null });
     }
-    return { k, nodes, links, colX, bottom: lane };
+    return { k, nodes, links, colX, bottom: laneDown };
 }
 
 /** Trayecto relleno de una cinta hacia delante: borde alto en ida, borde bajo en vuelta, curvas cúbicas entre columnas. */
@@ -223,17 +252,19 @@ export function ribbonPath(stops: Stop[], th: number, curv: number, frac = 1): s
 }
 
 /**
- * Retorno como trazo de grosor exacto: sale por la derecha del origen, baja a su carril, vuelve hacia la izquierda y sube
- * a la entrada del destino. Se dibuja con stroke-width = grosor (las curvas de 180° no se pueden rellenar sin cruzarse).
+ * Retorno como trazo de grosor exacto: sale por la derecha del origen, va a su carril (abajo o arriba), vuelve hacia la
+ * izquierda y entra por la izquierda del destino. Se dibuja con stroke-width = grosor (las curvas de 180° no se pueden
+ * rellenar sin cruzarse).
  */
-export function backPath(b: { x0: number; y0: number; x1: number; y1: number; lane: number }, th: number, frac = 1): { d: string; w: number } {
+export function backPath(b: BackGeom, th: number, frac = 1): { d: string; w: number } {
     const t = th * frac;
     const y0 = b.y0 + t / 2, y1 = b.y1 + t / 2, yl = b.lane + t / 2;
-    // Radio acotado: el retorno baja pegado al nodo (no un círculo enorme) y nunca menor que medio grosor.
+    const s = b.up ? -1 : 1;
+    // Radio acotado: el retorno va pegado al nodo (no un círculo enorme) y nunca menor que medio grosor.
     const rad = (dy: number) => Math.max(Math.min(t / 2 + 6, dy / 2), Math.min(28 + t / 2, dy / 2));
-    const r0 = rad(yl - y0), r1 = rad(yl - y1);
+    const r0 = rad(Math.abs(yl - y0)), r1 = rad(Math.abs(yl - y1));
     const f = (v: number) => v.toFixed(2);
-    const d = `M${f(b.x0)},${f(y0)} Q${f(b.x0 + r0)},${f(y0)} ${f(b.x0 + r0)},${f(y0 + r0)} L${f(b.x0 + r0)},${f(yl - r0)} Q${f(b.x0 + r0)},${f(yl)} ${f(b.x0)},${f(yl)}` +
-        ` L${f(b.x1)},${f(yl)} Q${f(b.x1 - r1)},${f(yl)} ${f(b.x1 - r1)},${f(yl - r1)} L${f(b.x1 - r1)},${f(y1 + r1)} Q${f(b.x1 - r1)},${f(y1)} ${f(b.x1)},${f(y1)}`;
+    const d = `M${f(b.x0)},${f(y0)} Q${f(b.x0 + r0)},${f(y0)} ${f(b.x0 + r0)},${f(y0 + s * r0)} L${f(b.x0 + r0)},${f(yl - s * r0)} Q${f(b.x0 + r0)},${f(yl)} ${f(b.x0)},${f(yl)}` +
+        ` L${f(b.x1)},${f(yl)} Q${f(b.x1 - r1)},${f(yl)} ${f(b.x1 - r1)},${f(yl - s * r1)} L${f(b.x1 - r1)},${f(y1 + s * r1)} Q${f(b.x1 - r1)},${f(y1)} ${f(b.x1)},${f(y1)}`;
     return { d, w: t };
 }

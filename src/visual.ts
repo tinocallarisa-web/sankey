@@ -197,6 +197,16 @@ function hexToRgb(hex: string): [number, number, number] | null {
     if (h.length === 3) h = h.split("").map(c => c + c).join("");
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
+/** Distancia de color aproximada (RGB ponderado, «redmean»): 0 igual, ~765 opuestos. */
+function colorDist(a: string, b: string): number {
+    const x = hexToRgb(a), y = hexToRgb(b);
+    if (!x || !y) return a === b ? 0 : 999;
+    const rm = (x[0] + y[0]) / 2, dr = x[0] - y[0], dg = x[1] - y[1], db = x[2] - y[2];
+    return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
+}
+/** Por debajo de esta distancia dos colores se leen como el mismo (Horeca y Almacén Central en la prueba del 07-12). */
+const SIMILAR = 150;
+
 function luminance(hex: string): number {
     const c = hexToRgb(hex);
     if (!c) return 1;
@@ -605,7 +615,12 @@ export class Visual implements IVisual {
         });
         this.model = model;
         if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
-        else if (this.mode === "balance") this.colNames = [this.t("UI_Income", "Income"), "", this.t("UI_CostsResult", "Costs and result")];
+        else if (this.mode === "balance") {
+            // Con pérdida no hay Result a la derecha y Loss entra por la izquierda (prueba Desktop 07-12).
+            const loss = !!model.balance?.loss;
+            this.colNames = loss ? [this.t("UI_IncomeLoss", "Income and loss"), "", this.t("UI_Costs", "Costs")]
+                : [this.t("UI_Income", "Income"), "", this.t("UI_CostsResult", "Costs and result")];
+        }
         else this.colNames = [srcCol.source.displayName, tgtCol.source.displayName];
 
         // ── Identidades por columna de nodo (SPEC §1): el mismo nombre en dos etapas son dos nodos ──
@@ -660,11 +675,27 @@ export class Visual implements IVisual {
         if (!look && s.template !== "classic") {
             for (let k = 0; k < THEME_SLOTS; k++) this.themePal.push(this.host.colorPalette.getColor("tcsk-slot-" + k).value);
         }
-        const palColor = (name: string) => {
-            const h = hashName(name);
-            if (look) return styleSeriesColor(look.series, h % (look.series.length * 2));
-            if (s.template === "classic") return CLASSIC[h % CLASSIC.length];
-            return this.themePal[h % this.themePal.length] || CLASSIC[h % CLASSIC.length];
+        // Paleta de candidatos: el hash del nombre da el color preferido; si choca con uno igual o parecido en la misma
+        // columna o en las vecinas, se prueba el siguiente (prueba Desktop 07-12: Lleida y Reus del mismo ocre).
+        const pal: string[] = look ? Array.from({ length: look.series.length * 2 }, (_, i) => styleSeriesColor(look.series, i))
+            : s.template === "classic" || !this.themePal.length ? CLASSIC.slice() : this.themePal.slice();
+        const byName = new Map<string, string>();
+        const usedByCol: string[][] = Array.from({ length: model.ncol }, () => []);
+        const palColor = (nd: MNode): string => {
+            const prev = byName.get(nd.name);
+            if (prev) return prev; // mismo nombre en dos etapas: mismo color
+            const near: string[] = [];
+            for (let c = nd.col - 1; c <= nd.col + 1; c++) if (c >= 0 && c < model.ncol) near.push(...usedByCol[c]);
+            const h = hashName(nd.name);
+            let best = pal[h % pal.length], bestD = -1;
+            for (let i = 0; i < pal.length; i++) {
+                const cand = pal[(h + i) % pal.length];
+                const d = near.length ? Math.min(...near.map(u => colorDist(u, cand))) : Infinity;
+                if (d >= SIMILAR) { best = cand; break; }
+                if (d > bestD) { bestD = d; best = cand; } // todos parecidos: el más distinto
+            }
+            byName.set(nd.name, best);
+            return best;
         };
         const kindColor = (nd: MNode): string | null => {
             switch (nd.kind) {
@@ -675,6 +706,9 @@ export class Visual implements IVisual {
             }
             return null;
         };
+        // Primero los colores fijados (override, fx, color fijo, signo), que ocupan su sitio; después la paleta, en orden
+        // estable (columna, nombre) para que el mismo dato dé siempre los mismos colores.
+        const pending: MNode[] = [];
         for (const nd of model.nodes) {
             let c: string | null = null;
             for (const [col, r] of nodeCols(nd)) {
@@ -683,7 +717,15 @@ export class Visual implements IVisual {
             }
             if (!c && nd.rows.length) c = this.ruleOf([valCol, ...allCats], "nodes", nd.rows[0]);
             if (!c && s.nodeFill) c = s.nodeFill;
-            if (!c) c = kindColor(nd) || palColor(nd.name);
+            if (!c) c = kindColor(nd);
+            if (!c) { pending.push(nd); continue; }
+            usedByCol[nd.col].push(c);
+            this.colors.set(nd.key, hc.on ? hc.fg : c);
+        }
+        pending.sort((a, b) => a.col - b.col || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.key < b.key ? -1 : 1));
+        for (const nd of pending) {
+            const c = palColor(nd);
+            usedByCol[nd.col].push(c);
             this.colors.set(nd.key, hc.on ? hc.fg : c);
         }
         const neutral = look?.grid ?? "#B3B0AD";
@@ -861,7 +903,11 @@ export class Visual implements IVisual {
         const share = colTot[nd.col] > 0 ? nd.size / colTot[nd.col] : 0;
         if (content === "name") return [nd.name, ""];
         if (content === "value") return [nd.name, v];
-        return [nd.name, v + " · " + this.pct(share)];
+        // Único nodo de su columna: el % siempre sería 100 % y no dice nada (prueba Desktop 07-12, Devoluciones).
+        const alone = this.model.nodes.reduce((n, x) => n + (x.col === nd.col ? 1 : 0), 0) <= 1;
+        // Cuota no nula que redondea a 0 %: «<1 %» (un 0 % junto a un nodo visible parece un error).
+        const pc = share > 0 && share < 0.005 ? "<" + this.pct(0.01) : this.pct(share);
+        return [nd.name, alone ? v : v + " · " + pc];
     }
 
     private render(s: Settings, W: number, H: number): void {
@@ -887,9 +933,12 @@ export class Visual implements IVisual {
 
         // ── Etiquetas de nodo: se miden antes para reservar los márgenes (primera etapa a la izquierda, última a la derecha) ──
         const twoLines = tier !== "s" && s.labelContent !== "name";
+        // Ancho con un 6 % + 2 px de margen: la fuente que pinta el SVG puede salir algo más ancha que la medida del canvas
+        // (prueba Desktop 07-12: «3,49K · 30» recortado en el borde derecho).
+        const safeW = (w: number) => w * 1.06 + 2;
         const labelW = (nd: MNode) => {
             const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
-            return Math.max(this.tw(a, lab, fam, true), twoLines && b ? this.tw(b, lab, fam, false) : 0);
+            return safeW(Math.max(this.tw(a, lab, fam, true), twoLines && b ? this.tw(b, lab, fam, s.labelBold) : 0));
         };
         const cap = W * (tier === "s" ? 0.3 : 0.26);
         let left = 4, right = 4;
@@ -971,73 +1020,95 @@ export class Visual implements IVisual {
             this.wireItem(g, "n:" + nd.key);
         }));
 
-        // ── Etiquetas de nodo: dos líneas fuera del nodo; nunca «…» (si no cabe, se quita la segunda línea y después la etiqueta) ──
-        const labG = this.el("g", { class: "tcsk-labels", "pointer-events": "none" }, this.svg);
+        // ── Etiquetas de nodo: dos líneas fuera del nodo; nunca «…». Si chocan se desplazan (con línea guía) antes de
+        // reducirse a una línea, y solo se quitan si ni así caben (prueba Desktop 07-12: Gastos financieros sin nombre).
+        // Las etiquetas son zona sensible de su nodo: tooltip, clic y menú también sobre el nombre y las cifras.
+        const labG = this.el("g", { class: "tcsk-labels" }, this.svg);
         this.subSelectable(labG, "labels", this.t("Obj_labels", "Labels"), powerbi.visuals.SubSelectionStylesType.Text);
         if (s.labels) {
             const colSpan = m.ncol > 1 ? (lay.colX[1] - lay.colX[0]) - nodeW : W;
+            const yMin = area.y - 2, yMax = H;
             byCol.forEach((list, ci) => {
                 // En pequeño, solo la primera y la última etapa.
                 if (tier === "s" && ci !== 0 && ci !== last) return;
                 const side = ci === 0 && last > 0 ? "left" : "right";
                 const room = side === "left" ? left - 8 : ci === last ? right - 8 : colSpan - 10;
-                let prevBottom = -Infinity;
-                list.forEach((ln, ri) => {
+                type Lab = { ln: LNode; nd: MNode; a: string; b: string; lines: number; can2: boolean; y0: number };
+                const labs: Lab[] = [];
+                for (const ln of list) {
                     const nd = m.byKey.get(ln.key);
                     const [a, b] = this.nodeLines(nd, colTot, s.labelContent);
-                    const nextTop = ri + 1 < list.length ? list[ri + 1].y : Infinity;
-                    const prevEnd = ri > 0 ? list[ri - 1].y + list[ri - 1].h : -Infinity;
-                    // Hueco vertical del nodo: su alto más la mitad del hueco con cada vecino.
-                    const slotTop = Math.max(area.y - 2, ri > 0 ? (prevEnd + ln.y) / 2 : area.y - 2, prevBottom);
-                    const slotBot = Math.min(H, ri + 1 < list.length ? (ln.y + ln.h + nextTop) / 2 : H);
-                    const slot = slotBot - slotTop;
-                    const wa = this.tw(a, lab, fam, true), wb = b ? this.tw(b, lab, fam, false) : 0;
-                    if (wa > room) return;
-                    if (tier === "s" && ln.h < lineH * 0.8) return;
-                    let lines = 0;
-                    if (twoLines && b && wb <= room && slot >= lineH * 2) lines = 2;
-                    else if (slot >= lineH) lines = 1;
-                    if (!lines) return;
-                    const cyN = ln.y + ln.h / 2;
-                    let y0 = cyN - (lines * lineH) / 2;
-                    y0 = Math.max(slotTop, Math.min(y0, slotBot - lines * lineH));
-                    const x = side === "left" ? ln.x - 5 : ln.x + ln.w + 5;
+                    if (safeW(this.tw(a, lab, fam, true)) > room) continue;
+                    const can2 = twoLines && !!b && safeW(this.tw(b, lab, fam, s.labelBold)) <= room;
+                    labs.push({ ln, nd, a, b, lines: can2 ? 2 : 1, can2, y0: 0 });
+                }
+                // Si no caben todas apiladas, primero una línea en los nodos pequeños, después se quitan los más pequeños.
+                const need = () => labs.reduce((t, x) => t + x.lines * lineH + 1, 0);
+                const bySize = labs.slice().sort((x, y) => x.nd.size - y.nd.size);
+                for (const x of bySize) { if (need() <= yMax - yMin) break; if (x.lines === 2) x.lines = 1; }
+                while (labs.length && need() > yMax - yMin) {
+                    const smallest = labs.reduce((p, x) => (x.nd.size < p.nd.size ? x : p));
+                    labs.splice(labs.indexOf(smallest), 1);
+                }
+                // Colocación: centradas en su nodo; pasada hacia abajo sin solapes y pasada hacia arriba contra el borde.
+                labs.forEach(x => { x.y0 = x.ln.y + x.ln.h / 2 - (x.lines * lineH) / 2; });
+                let prev = yMin;
+                for (const x of labs) { x.y0 = Math.max(x.y0, prev); prev = x.y0 + x.lines * lineH + 1; }
+                let next = yMax;
+                for (let k = labs.length - 1; k >= 0; k--) { const x = labs[k]; x.y0 = Math.min(x.y0, next - x.lines * lineH); next = x.y0 - 1; }
+                for (const x of labs) {
+                    const { ln, nd } = x;
+                    const g = this.el("g", { class: "tcsk-label", "data-label": nd.key }, labG);
+                    const edge = side === "left" ? ln.x : ln.x + ln.w;
+                    const x0 = side === "left" ? edge - 5 : edge + 5;
                     const anchor = side === "left" ? "end" : "start";
-                    const t1 = this.el("text", { x: x.toFixed(1), y: (y0 + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
-                        "font-weight": 600, fill: ink }, labG);
-                    t1.textContent = a;
-                    if (lines === 2) {
-                        const t2 = this.el("text", { x: x.toFixed(1), y: (y0 + lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
-                            "font-weight": s.labelBold ? 600 : 400, fill: dim }, labG);
-                        t2.textContent = b;
+                    const cyN = ln.y + ln.h / 2, cyL = x.y0 + (x.lines * lineH) / 2;
+                    // Desplazada fuera de la altura del nodo: línea guía corta del nodo al texto.
+                    if (Math.abs(cyL - cyN) > ln.h / 2 + 1) {
+                        const xg = side === "left" ? edge - 4 : edge + 4;
+                        this.el("path", { d: `M${edge.toFixed(1)},${cyN.toFixed(1)} L${xg.toFixed(1)},${cyL.toFixed(1)}`, fill: "none", stroke: dim,
+                            "stroke-width": 0.75, "stroke-opacity": 0.8, "pointer-events": "none" }, g);
                     }
-                    prevBottom = y0 + lines * lineH;
-                });
+                    const t1 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
+                        "font-weight": 600, fill: ink }, g);
+                    t1.textContent = x.a;
+                    if (x.lines === 2) {
+                        const t2 = this.el("text", { x: x0.toFixed(1), y: (x.y0 + lineH + lab * 0.95).toFixed(1), "text-anchor": anchor, "font-size": lab, "font-family": fam,
+                            "font-weight": s.labelBold ? 600 : 400, fill: dim }, g);
+                        t2.textContent = x.b;
+                    }
+                    // Zona sensible: un rectángulo transparente del tamaño del texto (el texto solo responde sobre los trazos).
+                    const wMax = Math.max(this.tw(x.a, lab, fam, true), x.lines === 2 ? this.tw(x.b, lab, fam, s.labelBold) : 0);
+                    this.el("rect", { x: (side === "left" ? x0 - wMax : x0).toFixed(1), y: x.y0.toFixed(1), width: wMax.toFixed(1), height: (x.lines * lineH).toFixed(1),
+                        fill: "transparent", class: "tcsk-labhit" }, g);
+                    if (!this.formatMode) this.wireItem(g, "n:" + nd.key);
+                }
             });
         }
 
-        // ── Etiquetas de flujo: regla de cabida (cabe en el grosor y en el hueco entre columnas, sin pisarse); nunca «…» ──
+        // ── Etiquetas de flujo: junto al destino, dentro de la banda (allí las cintas llegan apiladas y no se cruzan; en el
+        // centro se amontonaban, prueba Desktop 07-12). Regla de cabida: cabe en el grosor y en medio tramo; nunca «…» ──
         if (s.flowLabels && tier !== "s") {
             const fG = this.el("g", { class: "tcsk-flowlabels", "pointer-events": "none" }, this.svg);
             const total = colTot[0] || 1;
             const placed: Rect[] = [];
-            const fl = Math.max(this.fz(s.labelFontSize) * 0.92, Math.max(8, ptToPx(clamp(s.minTextSize, 5, 24))));
+            const fl = lab;
             const cands = m.links.filter(l => !l.back && !l.self).sort((a, b) => b.value - a.value);
             for (const l of cands) {
                 if (tier === "m" && l.value / total < 0.08) continue;
                 const g = geomBy.get(l.key);
                 if (!g || g.stops.length < 2 || g.th < fl * 1.1) continue;
-                const a = g.stops[0], b = g.stops[1];
+                const a = g.stops[g.stops.length - 2], b = g.stops[g.stops.length - 1];
                 const sn = m.byKey.get(l.s);
                 const v = this.fmtShort(l.value, this.fmtOfRowsCached(l));
                 const txt = s.flowContent === "both" && sn.outV > 0 ? v + " · " + this.pct(l.value / sn.outV) : v;
-                const w = this.tw(txt, fl, fam, false);
-                if (w + 8 > b.x - a.x) continue;
-                const cx = (a.x + b.x) / 2, cyL = (a.y + b.y) / 2 + g.th / 2;
-                const r: Rect = { x: cx - w / 2 - 2, y: cyL - fl * 0.6, w: w + 4, h: fl * 1.2 };
+                const w = this.tw(txt, fl, fam, false) * 1.06 + 2;
+                if (w + 8 > (b.x - a.x) / 2) continue;
+                const xr = b.x - 4, cyL = b.y + g.th / 2;
+                const r: Rect = { x: xr - w - 3, y: cyL - fl * 0.65, w: w + 6, h: fl * 1.3 };
                 if (placed.some(p => p.x < r.x + r.w && r.x < p.x + p.w && p.y < r.y + r.h && r.y < p.y + p.h)) continue;
                 placed.push(r);
-                const t = this.el("text", { x: cx.toFixed(1), y: (cyL + fl * 0.35).toFixed(1), "text-anchor": "middle", "font-size": fl, "font-family": fam,
+                const t = this.el("text", { x: xr.toFixed(1), y: (cyL + fl * 0.35).toFixed(1), "text-anchor": "end", "font-size": fl, "font-family": fam,
                     fill: ink, stroke: this.pageBg(), "stroke-width": 2.5, "stroke-opacity": 0.75, "paint-order": "stroke", class: "tcsk-flowlabel" }, fG);
                 t.textContent = txt;
             }
@@ -1061,16 +1132,21 @@ export class Visual implements IVisual {
                 const x = ci === 0 && last > 0 ? lay.colX[ci] + nodeW : ci === last && last > 0 ? lay.colX[ci] : lay.colX[ci] + nodeW / 2;
                 items.push({ ci, txtFull: full, txtShort: name, x, anchor: ci === 0 && last > 0 ? "end" : ci === last && last > 0 ? "start" : "middle" });
             }
+            // Cada cabecera se desplaza contra los bordes del visual si no cabe en su sitio (con pérdida, «Income and loss ·
+            // total» no cabía sobre el margen izquierdo y se perdía el total); se pinta siempre anclada al inicio.
             const boxes = (useFull: boolean) => items.map(it => {
-                const w = this.tw(useFull ? it.txtFull : it.txtShort, hf, fam, true);
-                const x0 = it.anchor === "end" ? it.x - w : it.anchor === "start" ? it.x : it.x - w / 2;
+                const w = this.tw(useFull ? it.txtFull : it.txtShort, hf, fam, true) * 1.06 + 2;
+                let x0 = it.anchor === "end" ? it.x - w : it.anchor === "start" ? it.x : it.x - w / 2;
+                x0 = Math.max(2, Math.min(x0, W - w - 2));
                 return { x0, x1: x0 + w };
             });
             const fits = (bx: { x0: number; x1: number }[]) => bx.every((b, i) => b.x0 >= 0 && b.x1 <= W && (i === 0 || b.x0 > bx[i - 1].x1 + 8));
-            const useFull = fits(boxes(true)) ? true : fits(boxes(false)) ? false : null;
+            const bFull = boxes(true), bShort = boxes(false);
+            const useFull = fits(bFull) ? true : fits(bShort) ? false : null;
             if (useFull !== null) {
-                for (const it of items) {
-                    const t = this.el("text", { x: it.x.toFixed(1), y: (3 + hf).toFixed(1), "text-anchor": it.anchor, "font-size": hf, "font-family": fam, "font-weight": 600,
+                const bx = useFull ? bFull : bShort;
+                for (const [ix, it] of items.entries()) {
+                    const t = this.el("text", { x: bx[ix].x0.toFixed(1), y: (3 + hf).toFixed(1), "text-anchor": "start", "font-size": hf, "font-family": fam, "font-weight": 600,
                         fill: dim, "data-head": it.ci, class: "tcsk-head" }, hG);
                     t.textContent = useFull ? it.txtFull : it.txtShort;
                     t.addEventListener("click", (e) => {

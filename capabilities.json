@@ -5,7 +5,7 @@
       "kind": "Grouping",
       "displayName": "Source",
       "displayNameKey": "Role_source",
-      "description": "Where each flow starts. Use with Target (pairs mode).",
+      "description": "Where each flow starts. Use with Target (pairs mode). To use Stages or Concept instead, remove Source and Target first.",
       "descriptionKey": "Role_source_Desc"
     },
     {
@@ -13,7 +13,7 @@
       "kind": "Grouping",
       "displayName": "Target",
       "displayNameKey": "Role_target",
-      "description": "Where each flow ends. Use with Source (pairs mode).",
+      "description": "Where each flow ends. Use with Source (pairs mode). To use Stages or Concept instead, remove Source and Target first.",
       "descriptionKey": "Role_target_Desc"
     },
     {
@@ -21,7 +21,7 @@
       "kind": "Grouping",
       "displayName": "Stages",
       "displayNameKey": "Role_stages",
-      "description": "Two to ten fields, one column per field: channel, region, product (stages mode).",
+      "description": "Two to ten fields, one column per field: channel, region, product (stages mode). Locked while Source, Target or Concept has a field: remove it first.",
       "descriptionKey": "Role_stages_Desc"
     },
     {
@@ -29,7 +29,7 @@
       "kind": "Grouping",
       "displayName": "Concept",
       "displayNameKey": "Role_concept",
-      "description": "Income statement lines with a signed amount: income positive, costs negative (balance mode).",
+      "description": "Income statement lines with a signed amount: income positive, costs negative (balance mode). Locked while Source, Target or Stages has a field: remove it first.",
       "descriptionKey": "Role_concept_Desc"
     },
     {

@@ -23,10 +23,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # (nombre interno, nombre visible, tipo, descripción)
 ROLES = [
-    ("source", "Source", "Grouping", "Where each flow starts. Use with Target (pairs mode)."),
-    ("target", "Target", "Grouping", "Where each flow ends. Use with Source (pairs mode)."),
-    ("stages", "Stages", "Grouping", "Two to ten fields, one column per field: channel, region, product (stages mode)."),
-    ("concept", "Concept", "Grouping", "Income statement lines with a signed amount: income positive, costs negative (balance mode)."),
+    ("source", "Source", "Grouping", "Where each flow starts. Use with Target (pairs mode). To use Stages or Concept instead, remove Source and Target first."),
+    ("target", "Target", "Grouping", "Where each flow ends. Use with Source (pairs mode). To use Stages or Concept instead, remove Source and Target first."),
+    ("stages", "Stages", "Grouping", "Two to ten fields, one column per field: channel, region, product (stages mode). Locked while Source, Target or Concept has a field: remove it first."),
+    ("concept", "Concept", "Grouping", "Income statement lines with a signed amount: income positive, costs negative (balance mode). Locked while Source, Target or Stages has a field: remove it first."),
     ("conceptGroup", "Concept group (Pro)", "Grouping", "Subtotal each concept belongs to: revenue, gross margin, operating result."),
     ("entity", "Entity", "Grouping", "The customer, product or account that moves between states (migration mode)."),
     ("period", "Period", "Grouping", "The date or period of each state (migration mode)."),
