@@ -387,7 +387,7 @@ async def run(b):
     check("negrita de nombres: se puede quitar", w == "400", str(w))
     MID = """() => { const xs = Array.from(document.querySelectorAll('.tcsk-label')); const mid = xs.filter(g => g.getAttribute('data-label').startsWith('s1'));
         return mid.map(g => Array.from(g.querySelectorAll('text')).map(t => t.getAttribute('fill')).join('/')); }"""
-    _, mid = await scene(b, "etiquetas_medio_oscuro", d_stages(objects={"style": {"template": "boardroom"}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(MID))
+    _, mid = await scene(b, "etiquetas_medio_oscuro", d_stages(objects={"style": {"template": "boardroom"}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(MID))
     check("etapa intermedia: nombre y cifras en blanco sobre fondo oscuro", mid and all(x == "#FFFFFF/#FFFFFF" for x in mid), str(mid))
 
     # Small multiples (Pro): un panel por canal con Región → Familia; mismos colores; escala común.
