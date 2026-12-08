@@ -1361,7 +1361,7 @@ export class Visual implements IVisual {
                     let cName = ink, cInfo = dim, ul = "";
                     if (ci > 0 && ci < last) {
                         const out = m.links.filter(l => l.s === nd.key && !l.back).sort((p, q) => q.value - p.value)[0];
-                        if (out) ul = out.key;
+                        ul = out ? out.key : "1";
                         const under = mixHex((out && this.linkColors.get(out.key)) || this.colors.get(nd.key) || this.pageBg(), this.pageBg(), hlOn ? op * 0.4 : op);
                         cName = cInfo = hc.on ? hc.fg : readableInk(s.labelColor, under);
                     }
@@ -2005,7 +2005,6 @@ export class Visual implements IVisual {
         this.svg.querySelectorAll<SVGGElement>("g.tcsk-node").forEach(g => g.setAttribute("opacity", nodesOn.has((g.getAttribute("data-item") || "").slice(2)) ? "1" : "0.35"));
         const flowsG = pn ? this.svg.querySelector(`.tcsk-panel[data-panel="${this.panels.indexOf(pn)}"] .tcsk-flows`) : this.svg.querySelector(".tcsk-flows");
         const geomBy = new Map(lay.links.map(g => [g.key, g] as [string, typeof lay.links[0]]));
-        this.retint(lk => (part.has(lk) ? Math.max(op, 0.8) : Math.min(op, 0.15)));
         part.forEach((frac, lk) => {
             const g = geomBy.get(lk);
             if (!g || !flowsG) return;
@@ -2017,6 +2016,7 @@ export class Visual implements IVisual {
                 this.el("path", { d: ribbonPath(g.stops, g.th, curv, frac), fill: color, "fill-opacity": Math.max(op, 0.8), "pointer-events": "none", class: "tcsk-trace" }, flowsG);
             }
         });
+        this.retint();
     }
 
     /**
@@ -2024,12 +2024,50 @@ export class Visual implements IVisual {
      * ese momento. Al pasar el ratón o seleccionar cambia su opacidad (prueba Desktop 08-12: Horeca se oscurecía y el
      * texto seguía negro).
      */
-    private retint(opFor: (linkKey: string) => number): void {
+    private retint(): void {
         if (this.hc().on) return;
         const bg = this.pageBg(), lc = this.effective().labelColor;
+        const cands = (lc && hexToRgb(lc) ? [lc] : []).concat(["#FFFFFF", "#252423"]);
+        // Color que se ve en un punto: el fondo y encima, en orden de pintado, cada cinta que pasa por ahí con su opacidad
+        // de ese momento (reposo, recorrido del ratón o selección), incluidas las capas de resalte y de recorrido.
+        const seen = (paths: SVGPathElement[], x: number, y: number): string => {
+            let c = bg;
+            const pt = new DOMPoint(x, y);
+            for (const p of paths) {
+                const stroke = p.getAttribute("fill") === "none";
+                const col = stroke ? p.getAttribute("stroke") : p.getAttribute("fill");
+                if (!col || !hexToRgb(col)) continue;
+                const inside = stroke ? (p as any).isPointInStroke?.(pt) : (p as any).isPointInFill?.(pt);
+                if (!inside) continue;
+                let a = Number(p.getAttribute(stroke ? "stroke-opacity" : "fill-opacity") ?? "1");
+                for (let e = p.parentElement; e && !e.classList.contains("tcsk-flows"); e = e.parentElement) a *= Number(e.getAttribute("opacity") ?? "1");
+                c = mixHex(col, c, Math.max(0, Math.min(1, isFinite(a) ? a : 1)));
+            }
+            return c;
+        };
         this.svg.querySelectorAll<SVGTextElement>("text[data-ul]").forEach(t => {
-            const lk = t.getAttribute("data-ul") || "", c = this.linkColors.get(lk);
-            if (c) t.setAttribute("fill", readableInk(lc, mixHex(c, bg, Math.min(1, opFor(lk)))));
+            const root = t.closest(".tcsk-panel") || this.svg;
+            const paths = Array.from(root.querySelectorAll<SVGPathElement>(".tcsk-flows path:not(.tcsk-wide)"));
+            let bb: DOMRect;
+            try { bb = t.getBBox(); } catch { return; }
+            if (!bb.width) return;
+            const cy = bb.y + bb.height / 2;
+            const unders = [bb.x + 2, bb.x + bb.width / 2, bb.x + bb.width - 2].map(x => seen(paths, x, cy));
+            // El que mejor se lee en el peor de los tres puntos; el color elegido en Labels, si llega a 4,5:1 en todos.
+            let best = cands[cands.length - 1], bestMin = -1;
+            for (const c of cands) {
+                const mn = Math.min(...unders.map(u => contrastRatio(c, u)));
+                if (c === lc && mn >= 4.5) { best = c; break; }
+                if (mn > bestMin) { bestMin = mn; best = c; }
+            }
+            t.setAttribute("fill", best);
+            // Texto partido entre dos fondos (mitad sobre una cinta oscura, mitad sobre una clara): ningún color se lee en los
+            // dos, así que solo entonces un reborde fino del color contrario. El resto, sin reborde (Tino, 08-12).
+            if (bestMin >= 0 && bestMin < 3) {
+                t.setAttribute("stroke", best === "#FFFFFF" ? "#252423" : "#FFFFFF");
+                t.setAttribute("stroke-width", "2.2"); t.setAttribute("stroke-opacity", "0.85"); t.setAttribute("paint-order", "stroke");
+                t.setAttribute("stroke-linejoin", "round");
+            } else ["stroke", "stroke-width", "stroke-opacity", "paint-order", "stroke-linejoin"].forEach(k => t.removeAttribute(k));
         });
     }
 
@@ -2052,7 +2090,6 @@ export class Visual implements IVisual {
             g.setAttribute("opacity", on ? "1" : "0.3");
             g.setAttribute("aria-selected", has && on ? "true" : "false");
         });
-        const onBy = new Map<string, boolean>();
         this.svg.querySelectorAll<SVGGElement>("g.tcsk-flow").forEach(g => {
             const k = g.getAttribute("data-item") || "";
             const it = this.items.get(k);
@@ -2063,10 +2100,8 @@ export class Visual implements IVisual {
                 rib.setAttribute(attr, String(on ? base : base * 0.3));
             });
             g.setAttribute("opacity", on ? "1" : "0.6");
-            onBy.set(k.slice(2), !!on);
         });
-        const s0 = this.effective(), op0 = clamp(s0.flowOpacity, 5, 100) / 100, base0 = this.model?.hasHl ? op0 * 0.4 : op0;
-        this.retint(lk => (onBy.get(lk) === false ? base0 * 0.3 * 0.6 : base0));
+        this.retint();
         const all = this.svg.querySelectorAll<SVGGElement>("g.tcsk-node");
         if (all.length && !this.svg.querySelector("g.tcsk-node[tabindex='0']")) {
             const f = Array.from(all).find(g => g.getAttribute("data-item") === this.focusKey) || all[0];

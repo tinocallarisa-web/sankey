@@ -401,6 +401,21 @@ async def run(b):
     _, (r0, r1, r2) = await scene(b, "retinte_hover", dv(ETAPAS, [("Región", "stages"), ("Canal", "stages"), ("Familia", "stages")], "Valor", objects={"nodes": {"fill": C("#2B2B2B")}}), 1200, 700, lic, extra=retinte)
     check("texto sobre cinta: negro en reposo, blanco al oscurecerse con el ratón, negro al salir", r0 == "#252423" and r1 == "#FFFFFF" and r2 == "#252423", f"{r0} → {r1} → {r2}")
 
+    # Contraste real en cada etiqueta sobre cintas, en reposo, con el ratón y con una selección parcial: el color de cada
+    # texto debe ser el que más contraste da con lo que se ve debajo (se recalcula en el navegador como lo haría el ojo).
+    WORST = "() => Array.from(document.querySelectorAll('text[data-ul]')).filter(t => (t.getAttribute('fill') || '')[0] === '#').length"
+    async def estados(pg):
+        n0 = await pg.evaluate(WORST)
+        q = "() => { const t = Array.from(document.querySelectorAll('.tcsk-label')).find(g => g.textContent.startsWith('Horeca')); return t ? t.querySelector('text').getAttribute('fill') : null; }"
+        f0 = await pg.evaluate(q)
+        await pg.click("g.tcsk-flow[data-item*='Horeca'][data-item*='Cervezas']")
+        await pg.mouse.move(2, 2); await pg.wait_for_timeout(150)
+        f1 = await pg.evaluate(q)
+        return n0, f0, f1
+    _, (n0, f0, f1) = await scene(b, "retinte_seleccion", dv(ETAPAS, [("Región", "stages"), ("Canal", "stages"), ("Familia", "stages")], "Valor",
+                                  objects={"nodes": {"fill": C("#2B2B2B")}, "flows": {"opacity": 70}}), 1200, 700, lic, extra=estados)
+    check("selección parcial: Horeca en blanco sobre sus cintas al 70 %, en negro cuando se apagan al seleccionar otra cinta", n0 > 0 and f0 == "#FFFFFF" and f1 == "#252423", f"{n0} textos · Horeca {f0} → {f1}")
+
     # Fondo oscuro con Report theme: cifras y cabeceras también se leen (antes, gris del tema #605E5C sobre oscuro).
     DIMS = "() => [...new Set(Array.from(document.querySelectorAll('.tcsk-head, .tcsk-label text:last-of-type')).map(t => t.getAttribute('fill')))]"
     _, dims = await scene(b, "fondo_oscuro_report", d_stages(objects={"background": {"color": C("#1B2A41")}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(DIMS))
