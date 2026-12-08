@@ -250,6 +250,48 @@ async def run(b):
     check("color por primera etapa: cintas en franjas", r["ribs"] > r["flows"], str(r))
     await scene(b, "etapas_color_ultima", d_stages(objects={"flows": {"colorBy": "last"}}), 1200, 700, lic)
 
+    # ── Hito 1: agrupar pequeños y plegar ramas ──
+    LABS = "() => Array.from(document.querySelectorAll('.tcsk-labels text')).map(t => t.textContent)"
+    NOTE = "() => { const n = document.querySelector('.tcsk-note'); return n ? (n.getAttribute('aria-label') || n.textContent) : ''; }"
+    async def agrupar(pg):
+        out = {"labs0": await pg.evaluate(LABS), "note0": await pg.evaluate(NOTE)}
+        await pg.click("g.tcsk-badge:not(.tcsk-badge-h)")
+        await pg.wait_for_timeout(150)
+        out["labs1"] = await pg.evaluate(LABS); out["note1"] = await pg.evaluate(NOTE)
+        await pg.screenshot(path=os.path.join(OUT, "etapas_grupo_desplegado.png"))
+        await pg.click("g.tcsk-badge:not(.tcsk-badge-h) >> nth=-1")
+        await pg.wait_for_timeout(150)
+        out["note2"] = await pg.evaluate(NOTE)
+        out["ev"] = await pg.evaluate("() => __ev.join('')")
+        return out
+    _, r = await scene(b, "etapas_grupos", d_stages(objects={"clustering": {"mode": "small", "threshold": 15}}), 1200, 700, lic, extra=agrupar)
+    groups0 = [x for x in r["labs0"] if x.startswith("Other (+")]
+    # Al 15 %: Zumos y Café en Familia; en Región solo Lleida (un grupo de uno no se forma; (Blank) nunca se agrupa).
+    check("agrupar: «Other (+2)» en Familia, desplegar y volver a agrupar, sin render nuevo",
+          len(groups0) == 1 and "Nodes grouped: 2" in r["note0"] and "Nodes grouped" not in r["note1"] and "Nodes grouped: 2" in r["note2"] and r["ev"] == "SF",
+          f"{groups0} · {r['note0']} → {r['note1']} → {r['note2']} ev={r['ev']}")
+
+    async def plegar(pg):
+        await pg.hover("g.tcsk-node[aria-label^='Barcelona']")
+        await pg.click("g.tcsk-node[aria-label^='Barcelona'] g.tcsk-badge-h")
+        await pg.wait_for_timeout(150)
+        out = {"labs": await pg.evaluate(LABS), "note": await pg.evaluate(NOTE), "sel": await pg.evaluate("() => window.__sel || []")}
+        await pg.screenshot(path=os.path.join(OUT, "etapas_rama_plegada.png"))
+        await pg.click("g.tcsk-badge:not(.tcsk-badge-h)")
+        await pg.wait_for_timeout(150)
+        out["labs2"] = await pg.evaluate(LABS); out["ev"] = await pg.evaluate("() => __ev.join('')")
+        return out
+    _, r = await scene(b, "etapas_plegar", d_stages(), 1200, 700, lic, extra=plegar)
+    fromL = [x for x in r["labs"] if x.startswith("From Barcelona")]
+    check("plegar: Barcelona resume su rama en «From Barcelona (n)» y se despliega, sin selección ni render nuevo",
+          fromL and "Branches collapsed: 1" in r["note"] and not [x for x in r["labs2"] if x.startswith("From ")] and not r["sel"] and r["ev"] == "SF",
+          f"{fromL} · {r['note']} ev={r['ev']}")
+
+    _, labs = await scene(b, "pares_grupos", d_pairs(objects={"clustering": {"mode": "small", "threshold": 10}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(LABS))
+    n, labsb = await scene(b, "balance_grupos", d_bal(objects={"clustering": {"mode": "small", "threshold": 5}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(LABS))
+    check("agrupar en pares y balance: aparece un grupo y la línea de estado lo cuenta", any(x.startswith("Other (+") for x in labs) and any(x.startswith("Other (+") for x in labsb) and "Nodes grouped:" in n,
+          f"pares {[x for x in labs if x.startswith('Other')]} · balance {[x for x in labsb if x.startswith('Other')]} · {n}")
+
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":
         async def wm(pg): return await pg.evaluate("() => getComputedStyle(document.querySelector('.tcviz-wm')).display")

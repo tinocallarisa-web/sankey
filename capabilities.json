@@ -508,6 +508,51 @@
         }
       }
     },
+    "clustering": {
+      "displayName": "Node clustering",
+      "displayNameKey": "Obj_clustering",
+      "properties": {
+        "mode": {
+          "displayName": "Group nodes",
+          "displayNameKey": "Prop_clustering_mode",
+          "type": {
+            "enumeration": [
+              {
+                "value": "off",
+                "displayName": "Off",
+                "displayNameKey": "Enum_gm_off"
+              },
+              {
+                "value": "small",
+                "displayName": "Small nodes",
+                "displayNameKey": "Enum_gm_small"
+              }
+            ]
+          }
+        },
+        "threshold": {
+          "displayName": "Small: below % of the stage",
+          "displayNameKey": "Prop_clustering_threshold",
+          "type": {
+            "numeric": true
+          }
+        },
+        "topN": {
+          "displayName": "Keep the top N per stage (0 = all)",
+          "displayNameKey": "Prop_clustering_topN",
+          "type": {
+            "numeric": true
+          }
+        },
+        "label": {
+          "displayName": "Group label (empty = automatic)",
+          "displayNameKey": "Prop_clustering_label",
+          "type": {
+            "text": true
+          }
+        }
+      }
+    },
     "nodes": {
       "displayName": "Nodes",
       "displayNameKey": "Obj_nodes",

@@ -30,6 +30,7 @@ import { styleSeriesColor } from "./comun/paleta";
 import { FONT_STACK, fontStack, ptToPx, TEXT_DEFAULTS, formatterFor, formatPercent } from "./comun/tipografia";
 import { buildModel, Model, MNode, MLink, DataMode } from "./model";
 import { layout, ribbonPath, backPath, LayoutOut, LNode, Rect } from "./layout";
+import { groupStages, groupPairs, groupBalance, GroupOut } from "./grouping";
 
 import VisualConstructorOptions = powerbi.extensibility.visual.VisualConstructorOptions;
 import VisualUpdateOptions = powerbi.extensibility.visual.VisualUpdateOptions;
@@ -84,6 +85,7 @@ const URL_VIDEO = "";
 interface Settings {
     template: string; guide: boolean;
     nodeOrder: string; blankStage: string; lockLayout: boolean; savedOrder: string;
+    groupMode: string; groupPct: number; groupTopN: number; groupLabel: string;
     nodeFill: string; nodeWidth: number; nodeGap: number; nodeShape: string;
     flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number;
     labels: boolean; labelContent: string; flowLabels: boolean; flowContent: string; headers: boolean;
@@ -99,6 +101,8 @@ interface Settings {
 const DEFAULTS: Settings = {
     template: "report", guide: true,
     nodeOrder: "model", blankStage: "blank", lockLayout: false, savedOrder: "",
+    // Agrupar apagado por defecto: nada se esconde sin que el autor lo pida.
+    groupMode: "off", groupPct: 3, groupTopN: 0, groupLabel: "",
     nodeFill: "", nodeWidth: 0, nodeGap: 0, nodeShape: "bar",
     // Cintas al 38 % con el color del origen (SPEC §3: 35–40 %); en balance, por signo.
     flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto", flowMinWidth: 0,
@@ -116,6 +120,7 @@ const DEFAULTS: Settings = {
 const PROPS: Record<keyof Settings, [string, string]> = {
     template: ["style", "template"], guide: ["style", "guide"],
     nodeOrder: ["order", "nodeOrder"], blankStage: ["order", "blankStage"], lockLayout: ["order", "lockLayout"], savedOrder: ["order", "saved"],
+    groupMode: ["clustering", "mode"], groupPct: ["clustering", "threshold"], groupTopN: ["clustering", "topN"], groupLabel: ["clustering", "label"],
     nodeFill: ["nodes", "fill"], nodeWidth: ["nodes", "width"], nodeGap: ["nodes", "gap"], nodeShape: ["nodes", "shape"],
     flowColorBy: ["flows", "colorBy"], flowFill: ["flows", "fill"], flowOpacity: ["flows", "opacity"], flowCurv: ["flows", "curvature"],
     arrows: ["flows", "arrows"], flowMinWidth: ["flows", "minWidth"],
@@ -263,6 +268,10 @@ export class Visual implements IVisual {
     private localOrder: string[] | null = null;
     /** Color flows by First / Last stage: cada cinta en franjas por el nodo de esa etapa de sus filas (modo etapas). */
     private linkBands = new Map<string, { node: string; v: number }[]>();
+    /** Agrupar y plegar: estado en memoria (SPEC §3), se repinta con readData() + draw() sin eventos. */
+    private expandedGroups = new Set<string>();
+    private collapsedDown = new Set<string>();
+    private grp: GroupOut | null = null;
     private localOrderSrc = "";
     private persistTimer: number | null = null;
     private dragging = false;
@@ -604,15 +613,29 @@ export class Visual implements IVisual {
         for (let i = 0; i < n; i++) this.rowVal.push(this.num(vals[i]) ?? 0);
         const blank = this.t("UI_Blank", "(Blank)");
         const lab = (c: DataViewCategoryColumn, i: number) => this.label(c, c.values[i]);
+        const valueOf = (i: number) => this.num(vals[i]);
+        const srcF = srcCol ? ((i: number) => lab(srcCol, i)) : undefined;
+        const tgtF = tgtCol ? ((i: number) => lab(tgtCol, i)) : undefined;
+        const stageF = stageCols.length ? ((c: number, i: number) => { const v = stageCols[c].values[i]; return v === null || v === undefined || v === "" ? null : lab(stageCols[c], i); }) : undefined;
+        const conceptF = conceptCol ? ((i: number) => lab(conceptCol, i)) : undefined;
+        // Agrupar pequeños y plegar ramas (NET07/08): cambian los nombres antes del modelo; el volumen se conserva.
+        const gOpts = { mode: s.groupMode, pct: clamp(s.groupPct, 0, 50), topN: Math.round(clamp(s.groupTopN, 0, 1000)),
+            label: String(s.groupLabel || "").trim() || this.t("UI_Other", "Other"), fromLabel: this.t("UI_From", "From"),
+            expanded: this.expandedGroups, collapsed: this.collapsedDown };
+        const grp = this.mode === "stages" ? groupStages(n, stageCols.length, valueOf, stageF, gOpts)
+            : this.mode === "pairs" ? groupPairs(n, valueOf, srcF, tgtF, gOpts)
+            : groupBalance(n, valueOf, conceptF, s.costsAs === "positive", gOpts);
+        this.grp = grp;
         const model = buildModel({
             mode: this.mode, n,
-            value: i => this.num(vals[i]),
+            value: valueOf,
             highlight: hls ? (i => this.num(hls[i])) : null,
-            src: srcCol ? (i => lab(srcCol, i)) : undefined,
-            tgt: tgtCol ? (i => lab(tgtCol, i)) : undefined,
-            stage: stageCols.length ? ((c, i) => { const v = stageCols[c].values[i]; return v === null || v === undefined || v === "" ? null : lab(stageCols[c], i); }) : undefined,
+            src: grp.src ?? srcF,
+            tgt: grp.tgt ?? tgtF,
+            stage: grp.stage ?? stageF,
+            stageEnd: grp.stageEnd,
             stageCount: stageCols.length, blankStage: s.blankStage, blankLabel: blank,
-            concept: conceptCol ? (i => lab(conceptCol, i)) : undefined,
+            concept: grp.concept ?? conceptF,
             costsPositive: s.costsAs === "positive",
             labels: {
                 total: String(s.totalLabel || "").trim() || this.t("UI_TotalIncome", "Total income"),
@@ -726,6 +749,8 @@ export class Visual implements IVisual {
             if (!c && nd.rows.length) c = this.ruleOf([valCol, ...allCats], "nodes", nd.rows[0]);
             if (!c && s.nodeFill) c = s.nodeFill;
             if (!c) c = kindColor(nd);
+            // Grupo y rama plegada: gris neutro, para que no se lean como una categoría más.
+            if (!c && (this.grp?.groups.has(nd.key) || this.grp?.from.has(nd.key))) c = look?.grid ?? "#A19F9D";
             if (!c) { pending.push(nd); continue; }
             usedByCol[nd.col].push(c);
             this.colors.set(nd.key, hc.on ? hc.fg : c);
@@ -1062,12 +1087,14 @@ export class Visual implements IVisual {
         const byCol: LNode[][] = Array.from({ length: m.ncol }, () => []);
         // Orden Custom: arrastre vertical dentro de la columna, solo editando (el autor fija el orden para todos).
         const canDrag = s.nodeOrder === "custom" && this.isEditing() && this.canInteract && !this.formatMode;
+        const gByKey = new Map<string, SVGGElement>();
         lay.nodes.forEach(n => { if (!n.dummy) byCol[n.col].push(n); });
         byCol.forEach(list => list.sort((a, b) => a.y - b.y));
         byCol.forEach((list, ci) => list.forEach((ln, ri) => {
             const nd = m.byKey.get(ln.key);
             const color = this.colors.get(nd.key);
             const g = this.el("g", { "data-item": "n:" + nd.key, "data-ci": ci, "data-ri": ri, role: "option", tabindex: "-1", class: "tcsk-node" }, nodesG);
+            gByKey.set(nd.key, g);
             const h = Math.max(ln.h, 0.5);
             this.el("rect", { x: ln.x.toFixed(2), y: ln.y.toFixed(2), width: ln.w.toFixed(2), height: h.toFixed(2), rx: Math.min(rx, h / 2).toFixed(2),
                 fill: color, "fill-opacity": hlOn ? 0.35 : 1, class: "tcsk-hit", stroke: hc.on ? hc.bg : "none", "stroke-width": hc.on ? 1 : 0 }, g);
@@ -1083,6 +1110,7 @@ export class Visual implements IVisual {
             g.setAttribute("aria-label", a + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (b && s.labelContent === "all" ? ", " + b.split(" · ")[1] : ""));
             this.wireItem(g, "n:" + nd.key);
         }));
+        if (!this.formatMode) this.drawBadges(nodesG, gByKey, lay, m.ncol - 1);
 
         // ── Etiquetas de nodo: dos líneas fuera del nodo; nunca «…». Si chocan se desplazan (con línea guía) antes de
         // reducirse a una línea, y solo se quitan si ni así caben (prueba Desktop 07-12: Gastos financieros sin nombre).
@@ -1224,6 +1252,78 @@ export class Visual implements IVisual {
         }
     }
 
+    // ── Agrupar y plegar (NET07/08) ───────────────────────────────────────────
+
+    /**
+     * Botones sobre los nodos: «+» en un grupo o una rama plegada (siempre visibles), «−» en el miembro más alto de un grupo
+     * desplegado, y «‹» al pasar el ratón por un nodo de etapas que tiene etapas detrás (Collapse downstream).
+     */
+    private drawBadges(nodesG: SVGGElement, gByKey: Map<string, SVGGElement>, lay: LayoutOut, last: number): void {
+        const grp = this.grp, m = this.model;
+        if (!grp || !m) return;
+        const ink = this.inkDim(), bg = this.pageBg();
+        const badge = (parent: SVGGElement, cx: number, cy: number, sym: string, title: string, act: () => void, hover: boolean) => {
+            const b = this.el("g", { class: "tcsk-badge" + (hover ? " tcsk-badge-h" : ""), role: "button", tabindex: "-1", "aria-label": title }, parent);
+            const r = 6.5;
+            this.el("circle", { cx: cx.toFixed(1), cy: cy.toFixed(1), r, fill: bg, stroke: ink, "stroke-width": 1 }, b);
+            const f = (v: number) => v.toFixed(1);
+            const d = sym === "+" ? `M${f(cx - 3.5)},${f(cy)} H${f(cx + 3.5)} M${f(cx)},${f(cy - 3.5)} V${f(cy + 3.5)}`
+                : sym === "-" ? `M${f(cx - 3.5)},${f(cy)} H${f(cx + 3.5)}`
+                : `M${f(cx + 1.5)},${f(cy - 3)} L${f(cx - 1.5)},${f(cy)} L${f(cx + 1.5)},${f(cy + 3)}`;
+            this.el("path", { d, fill: "none", stroke: ink, "stroke-width": 1.4, "stroke-linecap": "round", "pointer-events": "none" }, b);
+            const tt = this.el("title", {}, b);
+            tt.textContent = title;
+            b.addEventListener("pointerdown", e => e.stopPropagation());
+            b.addEventListener("click", e => { e.stopPropagation(); if (!this.formatMode) act(); });
+        };
+        const center = (k: string) => { const n = lay.nodes.get(k); return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2, top: n.y } : null; };
+        grp.groups.forEach((g, key) => {
+            const c = center(key);
+            if (c) badge(nodesG, c.x, c.y, "+", this.t("UI_Expand", "Expand") + " (" + g.members.length + ")", () => this.regroup(() => this.expandedGroups.add(g.id)), false);
+        });
+        grp.from.forEach((target, key) => {
+            const c = center(key);
+            if (c) badge(nodesG, c.x, c.y, "+", this.t("UI_ExpandDown", "Expand branch"), () => this.regroup(() => this.collapsedDown.delete(target)), false);
+        });
+        grp.expandedMembers.forEach((members, id) => {
+            const tops = members.map(k => ({ k, c: center(k) })).filter(x => x.c).sort((a, b) => a.c.top - b.c.top);
+            if (tops.length) badge(nodesG, tops[0].c.x, tops[0].c.y, "-", this.t("UI_Regroup", "Group small nodes again"), () => this.regroup(() => this.expandedGroups.delete(id)), false);
+        });
+        if (this.mode === "stages") {
+            for (const nd of m.nodes) {
+                if (nd.col >= last || grp.from.has(nd.key) || grp.groups.has(nd.key) || nd.outV <= 0) continue;
+                const g = gByKey.get(nd.key), c = center(nd.key);
+                // Encima del nodo, tocando su borde: fuera de la barra (el clic en la barra sigue seleccionando).
+                if (g && c) badge(g, c.x, c.top - 5.5, "<", this.t("UI_CollapseDown", "Collapse downstream"), () => this.regroup(() => this.collapsedDown.add(nd.key)), true);
+            }
+        }
+    }
+
+    /** Cambia el estado de agrupar/plegar y repinta sin eventos de render (como hover o licencia). */
+    private regroup(change: () => void): void {
+        change();
+        this.host.tooltipService.hide({ immediately: true, isTouchEvent: false });
+        this.readData();
+        this.draw();
+    }
+
+    /** Teclado: «+» despliega un grupo o una rama; «−» vuelve a agrupar o pliega lo que viene después. */
+    private toggleKey(key: string, expand: boolean): boolean {
+        const grp = this.grp, m = this.model;
+        if (!grp || !m) return false;
+        if (expand) {
+            const g = grp.groups.get(key);
+            if (g) { this.regroup(() => this.expandedGroups.add(g.id)); return true; }
+            const t = grp.from.get(key);
+            if (t) { this.regroup(() => this.collapsedDown.delete(t)); return true; }
+            return false;
+        }
+        for (const [id, members] of grp.expandedMembers) if (members.indexOf(key) >= 0) { this.regroup(() => this.expandedGroups.delete(id)); return true; }
+        const nd = m.byKey.get(key);
+        if (this.mode === "stages" && nd && nd.col < m.ncol - 1 && !grp.from.has(key) && nd.outV > 0) { this.regroup(() => this.collapsedDown.add(key)); return true; }
+        return false;
+    }
+
     // ── Orden guardado (Lock layout / Custom) ────────────────────────────────
 
     private prevLock: boolean | null = null;
@@ -1350,6 +1450,8 @@ export class Visual implements IVisual {
             msgs.push(this.t("UI_Income", "Income") + " " + f(b.income) + " − " + this.t("UI_Costs", "Costs") + " " + f(b.costs) + " = " +
                 (b.loss ? this.t("UI_Loss", "Loss") + " " + f(-b.result) : this.t("UI_Result", "Result") + " " + f(b.result)));
         }
+        if (this.grp?.hidden) msgs.push(this.t("UI_Grouped", "Nodes grouped:") + " " + this.grp.hidden);
+        if (this.grp?.from.size) msgs.push(this.t("UI_Collapsed", "Branches collapsed:") + " " + this.grp.from.size);
         if (this.localKeys) msgs.push(this.t("UI_LocalSel", "Too many rows to filter other visuals, selection shown here only:") + " " + this.localRows);
         const wanted = this.attemptedPro();
         if (!this.proActive && wanted.length && !this.isEditing())
@@ -1466,6 +1568,7 @@ export class Visual implements IVisual {
                 go(here[(k + here.length) % here.length]);
                 break;
             }
+            case "+": case "-": handled = this.toggleKey(key.slice(2), e.key === "+"); break;
             case "Home": go(all[0]); break;
             case "End": go(all[all.length - 1]); break;
             case "Enter": case " ": this.selectKeys([key], e.ctrlKey || e.metaKey); break;
@@ -2156,6 +2259,12 @@ export class Visual implements IVisual {
                 tog("order", "lockLayout", "Lock layout", s.lockLayout),
                 dd("order", "blankStage", "Skip stages: empty stage value", s.blankStage, [["blank", "Enum_bs_blank", "Show as (Blank)"], ["skip", "Enum_bs_skip", "Skip the stage"],
                     ["end", "Enum_bs_end", "End the path"]]),
+            ]),
+            card("clustering", "Node clustering", [
+                dd("clustering", "mode", "Group nodes", s.groupMode, [["off", "Enum_gm_off", "Off"], ["small", "Enum_gm_small", "Small nodes"]]),
+                num("clustering", "threshold", "Small: below % of the stage", s.groupPct),
+                num("clustering", "topN", "Keep the top N per stage (0 = all)", s.groupTopN),
+                txt("clustering", "label", "Group label (empty = automatic)", s.groupLabel),
             ]),
             card("nodes", "Nodes", [
                 fx("nodes", "Color (fx)", s.nodeFill),

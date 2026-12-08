@@ -71,6 +71,12 @@ OBJECTS = [
         ("blankStage", "Skip stages: empty stage value", E(("blank", "Enum_bs_blank", "Show as (Blank)"), ("skip", "Enum_bs_skip", "Skip the stage"),
                                                           ("end", "Enum_bs_end", "End the path"))),
     ]),
+    ("clustering", "Node clustering", [
+        ("mode", "Group nodes", E(("off", "Enum_gm_off", "Off"), ("small", "Enum_gm_small", "Small nodes"))),
+        ("threshold", "Small: below % of the stage", "num"),
+        ("topN", "Keep the top N per stage (0 = all)", "num"),
+        ("label", "Group label (empty = automatic)", "text"),
+    ]),
     ("nodes", "Nodes", [
         # fx: regla por fila (ConstantOrRule + selector comodín + altConstantValueSelector null). El color fijo pinta todos.
         ("fill", "Color (fx)", "colorfx"),

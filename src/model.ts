@@ -98,6 +98,8 @@ export interface ModelInput {
     /** Etapas: nombre del valor de la etapa c en la fila i, o null si está vacío. */
     stage?: (c: number, i: number) => string | null;
     stageCount?: number;
+    /** Plegado (Collapse downstream): la fila termina en la etapa c. */
+    stageEnd?: (c: number, i: number) => boolean;
     blankStage?: string;
     blankLabel?: string;
     /** Balance */
@@ -106,7 +108,7 @@ export interface ModelInput {
     labels?: { total: string; totalLoss: string; result: string; loss: string };
 }
 
-const SEP = "\u0001";
+export const SEP = "\u0001";
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function newNode(key: string, name: string, col: number, kind: NodeKind, first: number, stage = -1): MNode {
@@ -173,6 +175,7 @@ export function buildModel(inp: ModelInput): Model {
                 const nd = node("s" + c + SEP + nm, nm, c, "node", i, c);
                 nd.thru += v; nd.hlThru += h; nd.rows.push(i);
                 path.push(nd);
+                if (inp.stageEnd && inp.stageEnd(c, i)) break;
             }
             if (path.length < 2) { stats.loose++; continue; }
             for (let k = 1; k < path.length; k++) link(path[k - 1], path[k], v, h, i, path[k - 1].stage, path[k].stage);

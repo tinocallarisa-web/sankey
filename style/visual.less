@@ -103,3 +103,8 @@
 .tcsk-stamp { display: none; position: absolute; right: 3px; bottom: 1px; background: rgba(255,255,255,.8); font-size: 9px; color: #A19F9D; pointer-events: none; z-index: 30; }
 .tcsk-l-hint { color: #A4262C; font-weight: 600; }
 .tcsk-note { cursor: default; }
+
+// Agrupar y plegar: «‹» Collapse downstream solo al pasar el ratón o con el foco en su nodo (oculto no recibe clics)
+.tcsk-badge { cursor: pointer; }
+.tcsk-badge-h { visibility: hidden; }
+.tcsk-node:hover .tcsk-badge-h, .tcsk-node:focus-visible .tcsk-badge-h { visibility: visible; }
