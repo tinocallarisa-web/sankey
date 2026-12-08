@@ -36,7 +36,7 @@
   "Prop_accessibility_focusWidth": "键盘焦点宽度",
   "Prop_accessibility_highContrast": "高对比度",
   "Prop_accessibility_minTextSize": "最小文本大小",
-  "Prop_background_color": "颜色",
+  "Prop_background_color": "颜色 (空 = 样式)",
   "Prop_general_formatString": "格式字符串",
   "Prop_labels_bold": "数值加粗",
   "Prop_labels_color": "文本颜色 (空 = 自动)",
@@ -60,5 +60,6 @@
   "UI_Show": "显示",
   "UI_TextColor": "文本颜色",
   "Prop_labels_nameBold": "节点名称加粗",
-  "Prop_labels_headerBold": "阶段标题加粗"
+  "Prop_labels_headerBold": "阶段标题加粗",
+  "Prop_background_transparent": "透明 (无背景)"
 }

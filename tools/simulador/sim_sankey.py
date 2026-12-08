@@ -421,6 +421,13 @@ async def run(b):
     _, dims = await scene(b, "fondo_oscuro_report", d_stages(objects={"background": {"color": C("#1B2A41")}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(DIMS))
     check("fondo oscuro: cifras y cabeceras sin el gris oscuro del tema", dims and "#605E5C" not in dims, str(dims))
 
+    # Fondo: el color de Background manda sobre el estilo y Transparent lo quita (prueba Desktop 08-12).
+    BG = "() => ({ bg: document.getElementById('host').firstElementChild.style.background, name: document.querySelector('.tcsk-label text').getAttribute('fill') })"
+    _, b1 = await scene(b, "fondo_transparente", d_stages(objects={"style": {"template": "boardroom"}, "background": {"transparent": True}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(BG))
+    _, b2 = await scene(b, "fondo_color_sobre_estilo", d_stages(objects={"style": {"template": "boardroom"}, "background": {"color": C("#FFFFFF")}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(BG))
+    check("fondo: Transparent quita el del estilo y el texto pasa a oscuro", b1["bg"] in ("transparent", "") and b1["name"] != "#FFFFFF", str(b1))
+    check("fondo: el color de Background manda sobre el estilo", "255, 255, 255" in b2["bg"] and b2["name"] != "#FFFFFF", str(b2))
+
     # Small multiples (Pro): un panel por canal con Región → Familia; mismos colores; escala común.
     def d_sm(**kw): return dv(ETAPAS, [("Región", "stages"), ("Familia", "stages"), ("Canal", "panel")], "Valor", **kw)
     SM = """() => { const ps = Array.from(document.querySelectorAll('.tcsk-panel')); return { n: ps.length,

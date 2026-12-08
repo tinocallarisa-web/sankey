@@ -36,7 +36,7 @@
   "Prop_accessibility_focusWidth": "Grubość fokusu klawiatury",
   "Prop_accessibility_highContrast": "Wysoki kontrast",
   "Prop_accessibility_minTextSize": "Minimalny rozmiar tekstu",
-  "Prop_background_color": "Kolor",
+  "Prop_background_color": "Kolor (pusty = styl)",
   "Prop_general_formatString": "Ciąg formatu",
   "Prop_labels_bold": "Pogrubione wartości",
   "Prop_labels_color": "Kolor tekstu (puste = automatycznie)",
@@ -60,5 +60,6 @@
   "UI_Show": "Pokaż",
   "UI_TextColor": "Kolor tekstu",
   "Prop_labels_nameBold": "Pogrubione nazwy węzłów",
-  "Prop_labels_headerBold": "Pogrubione nagłówki etapów"
+  "Prop_labels_headerBold": "Pogrubione nagłówki etapów",
+  "Prop_background_transparent": "Przezroczyste (bez tła)"
 }

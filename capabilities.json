@@ -1180,7 +1180,7 @@
       "displayNameKey": "Obj_background",
       "properties": {
         "color": {
-          "displayName": "Color",
+          "displayName": "Color (empty = style)",
           "displayNameKey": "Prop_background_color",
           "type": {
             "fill": {
@@ -1188,6 +1188,13 @@
                 "color": true
               }
             }
+          }
+        },
+        "transparent": {
+          "displayName": "Transparent (no background)",
+          "displayNameKey": "Prop_background_transparent",
+          "type": {
+            "bool": true
           }
         }
       }

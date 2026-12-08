@@ -35,7 +35,7 @@
   "Prop_accessibility_focusWidth": "Breedte van de toetsenbordfocus",
   "Prop_accessibility_highContrast": "Hoog contrast",
   "Prop_accessibility_minTextSize": "Minimale tekstgrootte",
-  "Prop_background_color": "Kleur",
+  "Prop_background_color": "Kleur (leeg = stijl)",
   "Prop_general_formatString": "Notatietekenreeks",
   "Prop_labels_bold": "Waarden vet",
   "Prop_labels_color": "Tekstkleur (leeg = automatisch)",
@@ -60,5 +60,6 @@
   "UI_TextColor": "Tekstkleur",
   "UI_IncomeLoss": "Opbrengsten en verlies",
   "Prop_labels_nameBold": "Knooppuntnamen vet",
-  "Prop_labels_headerBold": "Fasekoppen vet"
+  "Prop_labels_headerBold": "Fasekoppen vet",
+  "Prop_background_transparent": "Transparant (geen achtergrond)"
 }

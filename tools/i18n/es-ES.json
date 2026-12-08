@@ -36,7 +36,7 @@
   "Prop_accessibility_focusWidth": "Grosor del foco del teclado",
   "Prop_accessibility_highContrast": "Alto contraste",
   "Prop_accessibility_minTextSize": "Tamaño mínimo del texto",
-  "Prop_background_color": "Color",
+  "Prop_background_color": "Color (vacío = el del estilo)",
   "Prop_general_formatString": "Cadena de formato",
   "Prop_labels_bold": "Negrita en las cifras",
   "Prop_labels_color": "Color del texto (vacío = automático)",
@@ -61,5 +61,6 @@
   "UI_TextColor": "Color del texto",
   "UI_IncomeLoss": "Ingresos y pérdida",
   "Prop_labels_nameBold": "Negrita en los nombres de nodo",
-  "Prop_labels_headerBold": "Negrita en las cabeceras de etapa"
+  "Prop_labels_headerBold": "Negrita en las cabeceras de etapa",
+  "Prop_background_transparent": "Transparente (sin fondo)"
 }

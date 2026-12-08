@@ -35,7 +35,7 @@
   "Prop_accessibility_focusWidth": "Spessore del focus da tastiera",
   "Prop_accessibility_highContrast": "Contrasto elevato",
   "Prop_accessibility_minTextSize": "Dimensione minima del testo",
-  "Prop_background_color": "Colore",
+  "Prop_background_color": "Colore (vuoto = stile)",
   "Prop_general_formatString": "Stringa di formato",
   "Prop_labels_bold": "Valori in grassetto",
   "Prop_labels_color": "Colore testo (vuoto = automatico)",
@@ -60,5 +60,6 @@
   "UI_TextColor": "Colore testo",
   "UI_IncomeLoss": "Ricavi e perdita",
   "Prop_labels_nameBold": "Nomi dei nodi in grassetto",
-  "Prop_labels_headerBold": "Intestazioni delle fasi in grassetto"
+  "Prop_labels_headerBold": "Intestazioni delle fasi in grassetto",
+  "Prop_background_transparent": "Trasparente (nessuno sfondo)"
 }

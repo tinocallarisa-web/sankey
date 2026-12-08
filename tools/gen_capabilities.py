@@ -156,7 +156,9 @@ OBJECTS = [
         ("minTextSize", "Minimum text size", "size"),
     ]),
     ("background", "Background", [
-        ("color", "Color", "color"),
+        # Manda sobre el fondo del estilo; Transparent lo quita y se ve el del informe.
+        ("color", "Color (empty = style)", "color"),
+        ("transparent", "Transparent (no background)", "bool"),
     ]),
 ]
 

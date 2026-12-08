@@ -36,7 +36,7 @@
   "Prop_accessibility_focusWidth": "Largura do foco do teclado",
   "Prop_accessibility_highContrast": "Alto contraste",
   "Prop_accessibility_minTextSize": "Tamanho mínimo do texto",
-  "Prop_background_color": "Cor",
+  "Prop_background_color": "Cor (vazio = estilo)",
   "Prop_general_formatString": "Cadeia de formato",
   "Prop_labels_bold": "Valores a negrito",
   "Prop_labels_color": "Cor do texto (vazio = automático)",
@@ -61,5 +61,6 @@
   "UI_TextColor": "Cor do texto",
   "UI_IncomeLoss": "Receitas e prejuízo",
   "Prop_labels_nameBold": "Nomes dos nós a negrito",
-  "Prop_labels_headerBold": "Cabeçalhos das etapas a negrito"
+  "Prop_labels_headerBold": "Cabeçalhos das etapas a negrito",
+  "Prop_background_transparent": "Transparente (sem fundo)"
 }

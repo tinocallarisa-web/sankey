@@ -101,7 +101,7 @@ interface Settings {
     smCols: number; smGap: number; smScale: string; smTitleFontFamily: string; smTitleSize: number; smTitleColor: string; smTitleBold: boolean;
     smTitleAlign: string; smBackground: string; smBorder: boolean; smBorderColor: string;
     hcMode: string; a11yFocusColor: string; a11yFocusWidth: number; minTextSize: number;
-    background: string;
+    background: string; bgTransparent: boolean;
 }
 
 /** Tamaños de letra en pt (tabla común de la colección, src/comun/tipografia.ts). */
@@ -123,7 +123,7 @@ const DEFAULTS: Settings = {
     smCols: 0, smGap: 12, smScale: "shared", smTitleFontFamily: FONT_STACK, smTitleSize: TEXT_DEFAULTS.smTitle, smTitleColor: "", smTitleBold: true,
     smTitleAlign: "left", smBackground: "", smBorder: false, smBorderColor: "#E1DFDD",
     hcMode: "auto", a11yFocusColor: "#1F4E80", a11yFocusWidth: 2, minTextSize: TEXT_DEFAULTS.minText,
-    background: "",
+    background: "", bgTransparent: false,
 };
 
 /** Clave de ajuste → [objeto, propiedad] de capabilities.json (tools/gen_capabilities.py). */
@@ -147,7 +147,7 @@ const PROPS: Record<keyof Settings, [string, string]> = {
     smBorder: ["smallMultiples", "border"], smBorderColor: ["smallMultiples", "borderColor"],
     hcMode: ["accessibility", "highContrast"], a11yFocusColor: ["accessibility", "focusColor"], a11yFocusWidth: ["accessibility", "focusWidth"],
     minTextSize: ["accessibility", "minTextSize"],
-    background: ["background", "color"],
+    background: ["background", "color"], bgTransparent: ["background", "transparent"],
 };
 
 /**
@@ -546,9 +546,12 @@ export class Visual implements IVisual {
     private pageBg(): string {
         const hc = this.hc();
         if (hc.on) return hc.bg;
+        // Fondo del visual: Transparent (se ve el informe) > color elegido en Background > el del estilo.
         const lk = this.look();
-        if (lk) return lk.bg;
-        if (hexToRgb(this.s.background || "")) return this.s.background;
+        if (!this.s.bgTransparent) {
+            if (hexToRgb(this.s.background || "")) return this.s.background;
+            if (lk) return lk.bg;
+        }
         // Sin fondo propio se ve el del informe. Si el tema lo da, ese; si no, un tema con texto claro es un tema oscuro
         // (prueba Desktop 08-12: con tema oscuro el texto se forzaba a oscuro contra un blanco supuesto y no se veía).
         const p: any = this.host.colorPalette;
@@ -1024,7 +1027,10 @@ export class Visual implements IVisual {
         const hc = this.hc();
         this.curLook = this.hasData ? this.computeLook() : null;
         const look = this.curLook;
-        this.root.style.background = hc.on ? hc.bg : (look ? (look.grad ?? look.bg) : (this.s.background || "transparent"));
+        // Background manda sobre el estilo; Transparent lo quita (prueba Desktop 08-12: el fondo crema del estilo se confundía
+        // con el de los paneles y no había forma de quitarlo).
+        this.root.style.background = hc.on ? hc.bg : this.s.bgTransparent ? "transparent"
+            : (this.s.background || (look ? (look.grad ?? look.bg) : "transparent"));
         this.root.style.fontFamily = look?.font ?? FONT_STACK;
         // Texto que escala con el visual (norma 20-11): por encima de ~760×440, el tamaño elegido.
         this.sc = clamp(Math.min(vp.width / 760, vp.height / 440), 0.6, 1);
@@ -2704,7 +2710,8 @@ export class Visual implements IVisual {
                 num("accessibility", "focusWidth", "Keyboard focus width", s.a11yFocusWidth),
                 num("accessibility", "minTextSize", "Minimum text size", s.minTextSize),
             ]),
-            card("background", "Background", [col("background", "color", "Color", s.background)]),
+            card("background", "Background", [col("background", "color", "Color (empty = style)", s.background),
+                tog("background", "transparent", "Transparent (no background)", s.bgTransparent)]),
         ] } as any;
     }
 }
