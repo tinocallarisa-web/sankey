@@ -505,6 +505,13 @@ async def run(b):
         _, ep = await scene(b, "explain_pares", explain_data(d_pairs())[0], 1200, 700, lic, view=1,
                             extra=lambda pg: pg.evaluate("() => document.querySelector('.tcsk-ex-sub').textContent"))
         check("explain: en pares el total se rotula «All flows»", ep.startswith("All flows:"), ep)
+        async def copia(pg):
+            await pg.click(".tcsk-ex-copy")
+            return await pg.evaluate("() => ({ btn: document.querySelector('.tcsk-ex-copy').textContent, txt: document.querySelector('.tcsk-ex-box').value, sel: document.querySelectorAll('.tcsk-flow.sel, .tcsk-flow[aria-selected=true]').length, n: document.querySelectorAll('.tcsk-ex-row').length })")
+        _, cp = await scene(b, "explain_copiar", explain_data(d_stages())[0], 1200, 700, lic, view=1, extra=copia)
+        lines = cp["txt"].split("\n")
+        check("copy summary: título, total y una línea por flujo", lines[0].startswith("What explains the change — Valor vs Presupuesto") and "Change:" in lines[1] and len(lines) == cp["n"] + 2 and all(l.startswith("• ") for l in lines[2:]), cp["txt"][:200])
+        check("copy summary: el botón responde (Copied o Ctrl+C)", cp["btn"] in ("Copied", "Press Ctrl+C"), cp["btn"])
         dpo, _, _ = explain_data(d_pairs(objects={"comparison": {"explain": False}}))
         _, eo = await scene(b, "explain_off", dpo, 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(EXP))
         check("explain: apagado no ocupa sitio", eo["disp"] == "none" and eo["svgW"] == 1200, str(eo["disp"]) + " " + str(eo["svgW"]))

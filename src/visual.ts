@@ -1142,7 +1142,8 @@ export class Visual implements IVisual {
         };
         const title = this.t("UI_Explain", "What explains the change");
         el.setAttribute("aria-label", title);
-        mk("tcsk-ex-title", title);
+        const headRow = mk("tcsk-ex-top");
+        mk("tcsk-ex-title", title, headRow);
         const dt = e.total - e.cmpTotal;
         const pc = e.cmpTotal > 0 && Math.abs(dt) > eps ? " (" + (dt > 0 ? "+" : "−") + this.pct(Math.abs(dt) / e.cmpTotal) + ")" : "";
         const sub = mk("tcsk-ex-sub");
@@ -1185,6 +1186,40 @@ export class Visual implements IVisual {
                 row.addEventListener("mouseleave", () => this.setHover(null));
             }
         }
+        // «Copy summary»: el mismo resumen en texto, para pegarlo en un correo o en PowerPoint. Sin ExportContent.
+        if (!this.canInteract) return;
+        const rowTxt = (r: typeof rows[number]): string => {
+            const p = r.c && r.c > 0 ? " (" + (r.d >= 0 ? "+" : "−") + this.pct(Math.abs(r.d) / r.c) + ")"
+                : r.c === 0 ? " · " + this.t("UI_New", "new") : r.v === 0 ? " · " + this.t("UI_Lost", "lost") : "";
+            return "• " + r.name + ": " + sg(r.d) + p;
+        };
+        const summary = [title + " — " + this.measureName + " vs " + this.cmpName,
+            allP + this.cmpName + " " + f(e.cmpTotal) + " → " + this.measureName + " " + f(e.total) + " · " + this.t("UI_ExplainTotal", "Change:") + " " + sg(dt) + pc]
+            .concat(rows.map(rowTxt)).join("\n");
+        const label = this.t("UI_CopySummary", "Copy summary");
+        const btn = document.createElement("button");
+        btn.type = "button"; btn.className = "tcsk-ex-copy"; btn.textContent = label;
+        btn.title = label; btn.setAttribute("aria-label", label);
+        btn.style.color = hc.on ? hc.fg : (lk?.series?.[0] || "#2B6CB0");
+        btn.style.borderColor = btn.style.color;
+        headRow.appendChild(btn);
+        const box = document.createElement("textarea");
+        box.className = "tcsk-ex-box"; box.readOnly = true; box.value = summary;
+        box.setAttribute("aria-label", label);
+        box.style.color = ink; box.style.borderColor = dim;
+        box.style.display = "none";
+        el.insertBefore(box, list);
+        const stop = (ev: Event) => ev.stopPropagation();
+        for (const t of ["click", "pointerdown", "mousedown", "contextmenu"]) { btn.addEventListener(t, stop); box.addEventListener(t, stop); }
+        btn.addEventListener("click", () => {
+            box.style.display = "block"; box.focus(); box.select();
+            let ok = false;
+            try { ok = document.execCommand("copy"); } catch { ok = false; }
+            // Si Power BI no deja copiar, el texto se queda a la vista y seleccionado para Ctrl+C.
+            if (ok) box.style.display = "none";
+            btn.textContent = ok ? this.t("UI_Copied", "Copied") : this.t("UI_CopyManual", "Press Ctrl+C");
+            window.setTimeout(() => { if (btn.isConnected) btn.textContent = label; }, 2500);
+        });
     }
 
     private renderStamp(): void {
