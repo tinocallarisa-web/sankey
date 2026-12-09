@@ -32,6 +32,7 @@ import { buildModel, attachComparison, Model, MNode, MLink, DataMode, SEP } from
 import { explainChange, Explain, FlowKey } from "./explain";
 import { layout, ribbonPath, backPath, LayoutOut, LNode, Rect } from "./layout";
 import { groupStages, groupPairs, GroupOut } from "./grouping";
+import { migrate, MigrOut } from "./migration";
 import { crearPanelFormato, cambiosFormato, EspecificacionFormato, PanelFormato, PropiedadFormato } from "./comun/plantilla";
 
 import VisualConstructorOptions = powerbi.extensibility.visual.VisualConstructorOptions;
@@ -82,6 +83,8 @@ const PREVIEW_PANELS = 4;
 const PSEP = "\u0002";
 /** 30.000 filas por ventana × 10 = tope duro de 300.000 filas (SPEC §1). */
 const MAX_FETCH_ROUNDS = 10;
+/** Migración: 25 bloques de 30.000 = 750.000 filas (50.000 entidades × 12 periodos caben de sobra). */
+const MAX_FETCH_ROUNDS_MIGR = 25;
 
 /** Enlaces de la pantalla de inicio. Solo los que existen: un enlace a 404 es causa de rechazo (antes de enviar, pedirlo). */
 const URL_GUIDE = "https://tinocallarisa-web.github.io/sankey/support.html";
@@ -355,6 +358,10 @@ export class Visual implements IVisual {
     private lastFetchCount = 0;
     private fetchRounds = 0;
     private truncatedAt = 0;
+    /** Migración (SPEC §4): activa, su resultado y la fila que da identidad (color por nodo) a cada nodo de estado. */
+    private migrOn = false;
+    private migrInfo: MigrOut | null = null;
+    private migrIdRow = new Map<string, number>();
 
     // Licencia
     private isPro = false; // ISPRO_MARKER
@@ -489,7 +496,9 @@ export class Visual implements IVisual {
             this.formatMode = !!(options as any).formatMode;
             this.subSelectionHelper.setFormatMode(this.formatMode);
             if (dv && this.streamSegments(options, dv)) {
-                // Se ha pedido el siguiente bloque: Power BI volverá a llamar a update() con todo junto.
+                // Se ha pedido el siguiente bloque: Power BI volverá a llamar a update() con todo junto. Mientras, aviso con
+                // las filas que ya han llegado (con muchas filas tarda segundos y no debe parecer colgado).
+                this.showLoading(this.lastFetchCount);
                 this.events.renderingFinished(options);
                 return;
             }
@@ -511,7 +520,9 @@ export class Visual implements IVisual {
         this.truncatedAt = 0;
         if (!(dv.metadata as any)?.segment) return false;
         const loaded = dv.categorical?.categories?.[0]?.values?.length ?? 0;
-        if (loaded > this.lastFetchCount && this.fetchRounds < MAX_FETCH_ROUNDS) {
+        // Migración: una fila por entidad y periodo (prueba Desktop 09-12: 600.000 filas en 20 bloques, 9,6 s).
+        const migrRoles = !!dv.metadata?.columns?.some(c => c.roles?.["entity"]);
+        if (loaded > this.lastFetchCount && this.fetchRounds < (migrRoles ? MAX_FETCH_ROUNDS_MIGR : MAX_FETCH_ROUNDS)) {
             this.lastFetchCount = loaded;
             this.fetchRounds++;
             if (this.host.fetchMoreData(true)) return true;
@@ -671,14 +682,15 @@ export class Visual implements IVisual {
     private readData(): void {
         const dv = this.lastDv;
         this.model = null; this.items.clear(); this.idToItems.clear(); this.colors.clear(); this.linkColors.clear(); this.nodeFmt.clear();
-        this.hasData = false; this.emptyReason = ""; this.colNames = []; this.rowVal = []; this.cmpName = ""; this.cmpLost = { n: 0, sum: 0 }; this.explain = null;
+        this.hasData = false; this.emptyReason = ""; this.migrOn = false; this.migrInfo = null; this.colNames = []; this.rowVal = []; this.cmpName = ""; this.cmpLost = { n: 0, sum: 0 }; this.explain = null;
         const cat = dv?.categorical;
         const cats = cat?.categories || [];
         const vcols: DataViewValueColumn[] = cat?.values ? Array.from(cat.values) : [];
         const byRole = (r: string) => cats.filter(c => c.source.roles?.[r]);
         const srcCol = byRole("source")[0], tgtCol = byRole("target")[0];
         const stageCols = byRole("stages");
-        const migr = byRole("entity").length + byRole("period").length + byRole("state").length;
+        const eCol = byRole("entity")[0], pCol = byRole("period")[0], stCol = byRole("state")[0];
+        const migr = (eCol ? 1 : 0) + (pCol ? 1 : 0) + (stCol ? 1 : 0);
         const valCol = vcols.find(c => c.source.roles?.["values"]);
         this.tipCols = vcols.filter(c => c.source.roles?.["tooltips"]);
         const anyGroup = !!(srcCol || tgtCol || stageCols.length || migr);
@@ -692,24 +704,51 @@ export class Visual implements IVisual {
         } else if (stageCols.length) {
             if (stageCols.length < 2) { this.emptyReason = "needStages"; return; }
             this.mode = "stages";
-        } else if (migr) { this.emptyReason = "migration"; return; }
+        } else if (migr) {
+            // Migración (SPEC §4): se dibuja como dos etapas, estado inicial → estado final (src/migration.ts).
+            if (!eCol || !pCol || !stCol) { this.emptyReason = "needMigr"; return; }
+            this.mode = "stages";
+        }
         else { this.emptyReason = "needFields"; return; }
-        if (!valCol) { this.emptyReason = "needValue"; return; }
+        const isMigr = !srcCol && !tgtCol && !stageCols.length;
+        this.migrOn = isMigr;
+        if (!valCol) { this.emptyReason = isMigr ? "needValueMigr" : "needValue"; return; }
 
         const s = this.effective();
-        const n = (srcCol || stageCols[0]).values.length;
+        const n = (srcCol || stageCols[0] || eCol).values.length;
+        const strOf = (c: DataViewCategoryColumn, i: number) => { const v = c.values[i]; return v === null || v === undefined || v === "" ? null : String(v); };
+        const mg: MigrOut | null = isMigr ? migrate({ n, entity: i => strOf(eCol, i), period: i => pCol.values[i], state: i => strOf(stCol, i) }) : null;
+        this.migrInfo = mg;
+        const K = isMigr ? 2 : stageCols.length;
         this.valColEff = valCol;
         this.measureName = valCol.source.displayName;
         this.valueFormat = valCol.source.format || undefined;
         const vals = valCol.values as unknown[];
         const hls = (valCol.highlights as unknown[]) || null;
-        for (let i = 0; i < n; i++) this.rowVal.push(this.num(vals[i]) ?? 0);
+        // Migración: solo la fila representativa de cada entidad lleva valor; las demás no cuentan.
+        const inRep = (i: number) => !mg || mg.rep.has(i);
+        for (let i = 0; i < n; i++) this.rowVal.push(inRep(i) ? (this.num(vals[i]) ?? 0) : 0);
         const blank = this.t("UI_Blank", "(Blank)");
         const lab = (c: DataViewCategoryColumn, i: number) => this.label(c, c.values[i]);
-        const valueOf = (i: number) => this.num(vals[i]);
+        const valueOf = (i: number) => (inRep(i) ? this.num(vals[i]) : null);
+        // Resaltado cruzado en migración: la entidad se resalta entera si cualquiera de sus filas lo está.
+        let hlOf: ((i: number) => number | null) | null = hls ? (i => this.num(hls[i])) : null;
+        if (mg && hls) {
+            const on = new Set<number>();
+            mg.rowsOf.forEach((rows, r) => { if (rows.some(x => { const h = this.num(hls[x]); return h !== null && h !== 0; })) on.add(r); });
+            hlOf = i => (on.has(i) ? this.num(vals[i]) : null);
+        }
         const srcF = srcCol ? ((i: number) => lab(srcCol, i)) : undefined;
         const tgtF = tgtCol ? ((i: number) => lab(tgtCol, i)) : undefined;
-        const stageF = stageCols.length ? ((c: number, i: number) => { const v = stageCols[c].values[i]; return v === null || v === undefined || v === "" ? null : lab(stageCols[c], i); }) : undefined;
+        const nNew = this.t("UI_NodeNew", "New"), nLost = this.t("UI_NodeLost", "Lost");
+        const stateFirst = new Map<string, number>();
+        if (mg) for (let i = 0; i < n; i++) { if (stCol.values[i] === null || stCol.values[i] === undefined || stCol.values[i] === "") continue; const nm = lab(stCol, i); if (!stateFirst.has(nm)) stateFirst.set(nm, i); }
+        const stageF = mg ? ((c: number, i: number) => {
+            const r = mg.rep.get(i);
+            if (!r) return null;
+            if (c === 0) return r[0] === null ? nNew : lab(stCol, i);
+            return r[1] === null ? nLost : lab(stCol, mg.lastRow.get(i));
+        }) : stageCols.length ? ((c: number, i: number) => { const v = stageCols[c].values[i]; return v === null || v === undefined || v === "" ? null : lab(stageCols[c], i); }) : undefined;
         // Agrupar pequeños y plegar ramas (NET07/08): cambian los nombres antes del modelo; el volumen se conserva.
         if (s.groupRemember && s.groupState !== this.stateSeen) {
             this.stateSeen = s.groupState;
@@ -726,7 +765,7 @@ export class Visual implements IVisual {
             expanded: this.expandedGroups, collapsed: this.collapsedDown };
         // Un panel de small multiples es el mismo cálculo con las filas de los demás paneles a nulo (no cuentan).
         const build = (val: (i: number) => number | null, hl: ((i: number) => number | null) | null): { grp: GroupOut; model: Model } => {
-        const grp = this.mode === "stages" ? groupStages(n, stageCols.length, val, stageF, gOpts) : groupPairs(n, val, srcF, tgtF, gOpts);
+        const grp = this.mode === "stages" ? groupStages(n, K, val, stageF, gOpts) : groupPairs(n, val, srcF, tgtF, gOpts);
         const model = buildModel({
             mode: this.mode, n,
             value: val,
@@ -735,11 +774,31 @@ export class Visual implements IVisual {
             tgt: grp.tgt ?? tgtF,
             stage: grp.stage ?? stageF,
             stageEnd: grp.stageEnd,
-            stageCount: stageCols.length, blankStage: s.blankStage, blankLabel: blank,
+            stageCount: K, blankStage: mg ? "skip" : s.blankStage, blankLabel: blank,
         });
+        if (mg) {
+            // Mismo orden «Data model» a los dos lados (primera aparición del estado en todas las filas): quedarse en un
+            // estado se ve como una cinta casi horizontal. New arriba a la izquierda, Lost abajo a la derecha.
+            for (const nd of model.nodes) {
+                if (nd.col === 0 && nd.name === nNew && !stateFirst.has(nd.name)) nd.first = -1;
+                else if (nd.col === 1 && nd.name === nLost && !stateFirst.has(nd.name)) nd.first = n + 1;
+                else nd.first = stateFirst.get(nd.name) ?? nd.first;
+            }
+            // Las filas de cada nodo y cinta pasan a ser las de sus entidades enteras; las filas sin valor no son ceros.
+            const expand = (rows: number[]) => { const out: number[] = []; for (const r of rows) { const all = mg.rowsOf.get(r); if (all) out.push(...all); } return out; };
+            for (const nd of model.nodes) {
+                const r0 = nd.rows[0];
+                if (r0 !== undefined && !this.migrIdRow.has(nd.key) && nd.name !== (nd.col === 0 ? nNew : nLost)) this.migrIdRow.set(nd.key, nd.col === 0 ? r0 : mg.lastRow.get(r0));
+                nd.rows = expand(nd.rows);
+            }
+            for (const l of model.links) l.rows = expand(l.rows);
+            model.stats.zeros = Math.max(0, model.stats.zeros - (n - mg.rep.size));
+            model.stats.rows = mg.entities;
+        }
         return { grp, model };
         };
-        const built = build(valueOf, hls ? (i => this.num(hls[i])) : null);
+        this.migrIdRow = new Map();
+        const built = build(valueOf, hlOf);
         const grp = built.grp, model = built.model;
         // Comparison (Pro): mismas filas, otra medida. Lo que solo está en la comparación no se dibuja y se cuenta.
         const cmpVals = cmpCol && this.proActive ? (cmpCol.values as unknown[]) : null;
@@ -753,7 +812,6 @@ export class Visual implements IVisual {
             }
             // «What explains the change»: con los nombres que se dibujan (agrupar y plegar incluidos).
             const srcN = grp.src ?? srcF, tgtN = grp.tgt ?? tgtF, stN = grp.stage ?? stageF;
-            const K = stageCols.length;
             const flowOf = (i: number): FlowKey | null => {
                 if (this.mode === "pairs") {
                     const a = srcN(i), z = tgtN(i);
@@ -776,7 +834,8 @@ export class Visual implements IVisual {
         }
         this.grp = grp;
         this.model = model;
-        if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
+        if (mg) this.colNames = [mg.firstPeriodRow >= 0 ? lab(pCol, mg.firstPeriodRow) : "", mg.lastPeriodRow >= 0 ? lab(pCol, mg.lastPeriodRow) : ""];
+        else if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
         else this.colNames = [srcCol.source.displayName, tgtCol.source.displayName];
 
         // ── Identidades por columna de nodo (SPEC §1): el mismo nombre en dos etapas son dos nodos ──
@@ -793,6 +852,7 @@ export class Visual implements IVisual {
                 if (nd.tgtRows.length) out.push([tgtCol, nd.tgtRows[0]]);
                 return out;
             }
+            if (mg) { const r = this.migrIdRow.get(nd.key); return r !== undefined ? [[stCol, r]] : []; }
             return nd.rows.length ? [[stageCols[nd.stage], nd.rows[0]]] : [];
         };
         // Con varias columnas en categories, identity[i] es la de la FILA i entera, no la del valor de esa columna (Donut,
@@ -866,6 +926,8 @@ export class Visual implements IVisual {
             if (!c && s.nodeFill) c = s.nodeFill;
             // Grupo y rama plegada: gris neutro, para que no se lean como una categoría más.
             // No entran en el reparto (no ocupan color): así agrupar o desplegar no cambia el color de los demás.
+            // Migración: New y Lost no son estados, son entradas y salidas del periodo: gris, sin ocupar color.
+            if (!c && mg && nd.name === (nd.col === 0 ? nNew : nLost) && !this.migrIdRow.has(nd.key)) { this.colors.set(nd.key, hc.on ? hc.fg : (look?.grid ?? "#A19F9D")); continue; }
             if (!c && (this.grp?.groups.has(nd.key) || this.grp?.from.has(nd.key))) { this.colors.set(nd.key, hc.on ? hc.fg : (look?.grid ?? "#A19F9D")); continue; }
             if (!c) { pending.push(nd); continue; }
             usedByCol[nd.col].push(c);
@@ -937,7 +999,7 @@ export class Visual implements IVisual {
             const gray = hc.on ? hc.fg : (look?.grid ?? "#A19F9D");
             names.slice(0, this.isPreview() ? PREVIEW_PANELS : MAX_PANELS).forEach((pname, pi) => {
                 const inP = rowsBy.get(pname);
-                const pb = build(i => (inP.has(i) ? valueOf(i) : null), hls ? (i => (inP.has(i) ? this.num(hls[i]) : null)) : null);
+                const pb = build(i => (inP.has(i) ? valueOf(i) : null), hlOf ? (i => (inP.has(i) ? hlOf(i) : null)) : null);
                 if (cmpOf) attachComparison(pb.model, i => (inP.has(i) ? cmpOf(i) : null));
                 const pm = pb.model, pfx = "P" + pi + PSEP;
                 for (const nd of pm.nodes) {
@@ -1074,8 +1136,23 @@ export class Visual implements IVisual {
     }
 
     /** Dibuja con el último dataView. Lo usan update() y el repintado tras resolver la licencia (sin eventos). */
+    /** Aviso de carga por bloques (texto, sin eventos de render propios: lo pinta el mismo update). */
+    private showLoading(rows: number): void {
+        let el = this.root.querySelector(".tcsk-loading") as HTMLElement | null;
+        if (!el) {
+            el = document.createElement("div");
+            el.className = "tcsk-loading";
+            el.setAttribute("role", "status");
+            el.style.cssText = "position:absolute;left:8px;bottom:6px;z-index:5;font-size:11px;opacity:.8;pointer-events:none";
+            this.root.appendChild(el);
+        }
+        el.style.color = this.hc().on ? this.hc().fg : "#605E5C";
+        el.textContent = this.t("UI_Loading", "Loading rows…") + " " + this.fmtFull(rows, "#,0");
+    }
+
     private draw(): void {
         if (this.destroyed || !this.lastOptions) return;
+        this.root.querySelector(".tcsk-loading")?.remove();
         const vp = this.lastOptions.viewport;
         const hc = this.hc();
         this.curLook = this.hasData ? this.computeLook() : null;
@@ -1865,6 +1942,7 @@ export class Visual implements IVisual {
         const f = (v: number) => this.fmtShort(v, this.valueFormat);
         if (this.truncatedAt) msgs.push(this.t("UI_RowsRead", "Rows read (Power BI has more):") + " " + this.fmtFull(this.truncatedAt, "#,0"));
         if (st.zeros) msgs.push(this.t("UI_Zeros", "Zeros not drawn:") + " " + st.zeros);
+        if (this.migrInfo?.dup) msgs.push(this.t("UI_MigrDup", "Entities with two states in one period (first used):") + " " + this.fmtFull(this.migrInfo.dup, "#,0"));
         if (st.negN) msgs.push(this.t("UI_NegExcluded", "Negatives excluded:") + " " + st.negN + " (" + f(st.negSum) + ")");
         if (st.imbalanced) msgs.push(this.t("UI_Imbalanced", "Nodes where inflow ≠ outflow:") + " " + st.imbalanced);
         if (st.loose) msgs.push(this.t("UI_Loose", "Rows with a single stage (no flow):") + " " + st.loose);
@@ -2358,8 +2436,9 @@ export class Visual implements IVisual {
             needTarget: ["Landing_NeedTarget", "Add a field to Target as well: pairs mode needs Source and Target."],
             needStages: ["Landing_NeedStages", "Add a second field to Stages: one column per field."],
             needValue: ["Landing_NeedValue", "Add a measure to Value."],
-            needFields: ["Landing_NeedFields", "Add the node fields: Source and Target, or Stages."],
-            migration: ["Landing_Migration", "Entity + Period + State: migration mode arrives in a later version of this visual."],
+            needFields: ["Landing_NeedFields", "Add the node fields: Source and Target, Stages, or Entity + Period + State."],
+            needMigr: ["Landing_NeedMigr", "Migration mode needs Entity, Period and State."],
+            needValueMigr: ["Landing_NeedValueMigr", "Add a measure to Value: Count of the entity counts entities."],
             nodata: ["UI_NoData", "No positive values to draw with the current filters."],
         };
         const hint = hints[this.emptyReason];
@@ -2391,7 +2470,7 @@ export class Visual implements IVisual {
         const paths: [string, string][] = [
             [R("source", "Source") + " + " + R("target", "Target") + " + " + R("values", "Value"), T("Landing_P1", "a flow table: from, to, how much")],
             [R("stages", "Stages") + " + " + R("values", "Value"), T("Landing_P2", "two to ten fields: channel → region → product")],
-            [R("entity", "Entity") + " + " + R("period", "Period") + " + " + R("state", "State"), T("Landing_P4", "migration between states (later version)")],
+            [R("entity", "Entity") + " + " + R("period", "Period") + " + " + R("state", "State"), T("Landing_P4m", "first state against last, per entity")],
         ];
         if (size === "s") {
             const row = mk("div", "tcsk-l-inline");
@@ -2566,7 +2645,8 @@ export class Visual implements IVisual {
             titulo.textContent = this.t("Guide_Shape", "Data shape");
             const items: [boolean, string, string][] = [
                 [this.mode === "pairs", this.t("Guide_Pairs", "Pairs"), this.t("Guide_PairsWhy", "Source + Target: a flow table, cycles allowed")],
-                [this.mode === "stages", this.t("Role_stages", "Stages"), this.t("Guide_StagesWhy", "two to ten fields, one column each")],
+                [this.mode === "stages" && !this.migrOn, this.t("Role_stages", "Stages"), this.t("Guide_StagesWhy", "two to ten fields, one column each")],
+                [this.migrOn, this.t("Role_entity", "Entity") + " + " + this.t("Role_period", "Period") + " + " + this.t("Role_state", "State"), this.t("Landing_P4m", "first state against last, per entity")],
             ];
             const lista = document.createElement("div"); lista.setAttribute("role", "list");
             for (const [hecho, nombre, porque] of items) {

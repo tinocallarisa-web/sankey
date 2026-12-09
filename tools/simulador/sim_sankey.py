@@ -195,6 +195,30 @@ async def run(b):
     half = d_pairs(); half["categorical"]["categories"] = half["categorical"]["categories"][:1]; half["metadata"]["columns"] = [half["metadata"]["columns"][0], half["metadata"]["columns"][2]]
     await scene(b, "vacio_falta_target", half, 900, 520, lic)
 
+    # ── Migración (SPEC §4): primer estado contra último por entidad; altas «New», bajas «Lost»; selección = entidad entera ──
+    MG = pd.read_csv(os.path.join(os.path.dirname(ROOT), "..", "test_visuales", "sankey", "migracion_600k.csv"), nrows=2400)
+    MG["Clientes"] = 1
+    num = MG["Cliente"].str[1:].astype(int)
+    MG = MG[~((num <= 20) & (MG["Mes"] <= "2025-03")) & ~((num > 20) & (num <= 40) & (MG["Mes"] >= "2025-10"))]
+    def d_mig(**kw): return dv(MG, [("Cliente", "entity"), ("Mes", "period"), ("Segmento", "state")], "Clientes", **kw)
+    async def mig(pg):
+        await pg.wait_for_timeout(50)
+        labs = await pg.evaluate("() => Array.from(document.querySelectorAll('svg text')).map(t => t.textContent)")
+        nodes = await pg.evaluate("() => Array.from(document.querySelectorAll('g.tcsk-node')).map(g => g.getAttribute('aria-label'))")
+        await pg.evaluate("() => { window.__sel = []; }")
+        await pg.click("g.tcsk-node[aria-label^='New']")
+        await pg.wait_for_timeout(100)
+        sel = await pg.evaluate("() => window.__sel.slice()")
+        note = await pg.evaluate("() => { const n = document.querySelector('.tcsk-note'); return n ? (n.getAttribute('aria-label') || n.textContent) : ''; }")
+        return labs, nodes, sel, note
+    _, (labs, nodes, sel, note) = await scene(b, "migracion_1200x700", d_mig(), 1200, 700, lic, extra=mig)
+    rows_new = int(MG[(MG["Cliente"].str[1:].astype(int) <= 20)].shape[0])
+    check("migración: nodos New y Lost, columnas con el primer y el último mes", any(x.startswith("New") for x in nodes) and any(x.startswith("Lost") for x in nodes)
+          and any("2025-01" in t for t in labs) and any("2025-12" in t for t in labs), str(nodes[:12]))
+    check(f"migración: clic en New pasa las {rows_new} filas de sus 20 entidades", sel[:1] == [rows_new], str(sel))
+    check("migración: sin «Zeros not drawn» por las filas que no representan a la entidad", "Zeros" not in (note or ""), note)
+    for W, H in SIZES[:2]: await scene(b, f"migracion_{W}x{H}", d_mig(), W, H, lic)
+
     # ── Hito 1: orden guardado, arrastre, ancho mínimo y color por etapa ──
     COL0 = """() => Array.from(document.querySelectorAll("g.tcsk-node[data-ci='0']")).sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y).map(g => g.getAttribute('aria-label').split(',')[0])"""
     SAVED = "() => __persist.map(c => c.merge[0].properties.saved).filter(Boolean)"
