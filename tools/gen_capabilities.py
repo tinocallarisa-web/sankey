@@ -23,17 +23,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # (nombre interno, nombre visible, tipo, descripción)
 ROLES = [
+    ("values", "Value", "Measure", "The size of each flow. For a P&L, one measure per line in statement order (revenue, costs, subtotals), or one signed amount with Concept."),
     ("source", "Source", "Grouping", "Where each flow starts. Use with Target (pairs mode). To use Stages or Concept instead, remove Source and Target first."),
     ("target", "Target", "Grouping", "Where each flow ends. Use with Source (pairs mode). To use Stages or Concept instead, remove Source and Target first."),
     ("stages", "Stages", "Grouping", "Two to ten fields, one column per field: channel, region, product (stages mode). Locked while Source, Target or Concept has a field: remove it first."),
-    ("concept", "Concept", "Grouping", "Income statement lines with a signed amount: income positive, costs negative (balance mode). Locked while Source, Target or Stages has a field: remove it first."),
+    ("concept", "Concept", "Grouping", "P&L line of each row, with one signed amount in Value: income positive, costs negative. Or leave it empty and put one measure per P&L line in Value. Locked while Source, Target or Stages has a field: remove it first."),
     ("conceptGroup", "Concept group (Pro)", "Grouping", "Statement section of each concept, in order (use Sort by column): revenue, cost of sales, operating expenses, taxes. Each section is a subtotal step."),
     ("entity", "Entity", "Grouping", "The customer, product or account that moves between states (migration mode)."),
     ("period", "Period", "Grouping", "The date or period of each state (migration mode)."),
     ("state", "State", "Grouping", "The state of the entity in each period: segment, tier, status (migration mode)."),
     ("nodeGroup", "Node group (Pro)", "Grouping", "A field that groups nodes into clusters."),
     ("panel", "Small multiples (Pro)", "Grouping", "One diagram per value, on a shared scale."),
-    ("values", "Value", "Measure", "The size of each flow, or the signed amount in balance mode."),
     ("comparison", "Comparison (Pro)", "Measure", "Budget or prior period, to compare every flow."),
     ("tooltips", "Tooltips", "Measure", "Extra values in the tooltip, up to 10."),
 ]
@@ -128,7 +128,12 @@ OBJECTS = [
         ("color", "Text color (empty = automatic)", "color"),
         ("units", "Display units", UNITS),
     ]),
-    ("balance", "Balance", [
+    ("lines", "P&L lines", [
+        ("type", "Line type", E(("income", "Enum_lt_income", "Income (adds)"), ("cost", "Enum_lt_cost", "Cost (subtracts)"), ("subtotal", "Enum_lt_subtotal", "Subtotal (closes a step)"))),
+        ("subtotalAfter", "Subtotal after this line (Pro)", "bool"),
+        ("subtotalName", "Subtotal name", "text"),
+    ]),
+    ("balance", "P&L", [
         ("costsAs", "Costs stored as", E(("negative", "Enum_ca_negative", "Negative"), ("positive", "Enum_ca_positive", "Positive (expense accounts)"))),
         ("totalLabel", "Total label (empty = automatic)", "text"),
         ("resultLabel", "Result label (empty = automatic)", "text"),
@@ -180,7 +185,7 @@ def ptype(t):
     return {"enumeration": t}
 
 GROUPING = ["source", "target", "stages", "concept", "conceptGroup", "entity", "period", "state", "nodeGroup", "panel"]
-MULTI = {"stages", "tooltips"}
+MULTI = {"stages", "tooltips", "values", "comparison"}
 
 def cond(**allowed):
     """Condición de un modo: los roles de agrupación no nombrados quedan a 0; medidas y extras comunes a todos."""
@@ -219,7 +224,8 @@ def main():
             "conditions": [
                 cond(source=1, target=1),                 # pares
                 cond(stages=10),                          # etapas
-                cond(concept=1, conceptGroup=1),          # balance
+                cond(concept=1, conceptGroup=1),          # balance (formato largo)
+                cond(values=30, comparison=30),           # P&L ancho: una medida por línea
                 cond(entity=1, period=1, state=1),        # migración
             ],
             "categorical": {

@@ -131,6 +131,10 @@ export interface ModelInput {
     groupOrder?: string[];
     /** Total label escrito por el autor; vacío = el nombre del primer grupo. */
     totalOwn?: string;
+    /** P&L ancho: nombre de cada subtotal puesto por el autor (medida Subtotal o «Subtotal after this line»). */
+    stepNames?: (string | null)[];
+    /** Filas que no son líneas (medidas Subtotal del P&L ancho): ni se dibujan ni cuentan como ceros. */
+    skip?: (i: number) => boolean;
     /** Nombres de los subtotales intermedios puestos por el autor (en orden; vacío = automático). */
     subLabels?: string[];
     /** Nombre automático del subtotal tras un grupo. */
@@ -224,6 +228,7 @@ export function buildModel(inp: ModelInput): Model {
         const order: string[] = [];
         const groups: string[] = inp.group && inp.groupOrder ? inp.groupOrder.slice() : [];
         for (let i = 0; i < inp.n; i++) {
+            if (inp.skip && inp.skip(i)) continue;
             let v = inp.value(i);
             if (v === null || !isFinite(v) || v === 0) { stats.zeros++; continue; }
             if (inp.costsPositive) v = -v;
@@ -280,6 +285,8 @@ export function buildModel(inp: ModelInput): Model {
             const names: string[] = [];
             for (let j = 0; j < k; j++) {
                 const own = (inp.subLabels || [])[first ? j : j - 1];
+                const step = (inp.stepNames || [])[j];
+                if (step) { names.push(step); continue; }
                 names.push(j === k - 1 ? L.result : !first && j === 0 ? (inp.totalOwn || groups[0])
                     : own && own.trim() ? own.trim() : inp.afterLabel ? inp.afterLabel(groups[j]) : groups[j]);
             }

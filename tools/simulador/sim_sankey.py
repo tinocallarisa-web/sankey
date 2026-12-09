@@ -69,6 +69,26 @@ BALP = pd.read_excel(XL, sheet_name="Balance pérdida")
 def d_pairs(**kw): return dv(PARES, [("Origen", "source"), ("Destino", "target")], "Valor", **kw)
 def d_stages(**kw): return dv(ETAPAS, [("Canal", "stages"), ("Región", "stages"), ("Familia", "stages")], "Valor", **kw)
 def d_bal(df=BAL, **kw): return dv(df, [("Concepto", "concept")], "Importe", **kw)
+def d_wide(lines, objects=None):
+    """P&L ancho: sin categorías, una medida por línea. lines = [(nombre, valor, objetos_de_la_medida)]."""
+    vals = []
+    for nm, v, lo in lines:
+        sc = src(nm, "values", True, "#,0")
+        if lo: sc["objects"] = {"lines": lo}
+        vals.append({"source": sc, "values": [float(v)]})
+    return {"metadata": {"columns": [x["source"] for x in vals], "objects": objects or {}}, "categorical": {"values": vals}}
+
+
+INC = {"type": "income"}
+def wide_pl(ebit=1200, sign=1, after=True):
+    """Begudes Nord en ancho, costes en positivo (sign=1) o en negativo (sign=-1)."""
+    c = lambda v: sign * v
+    return [("Ventas Horeca", 5200, INC), ("Ventas Retail", 4800, INC), ("Ventas Online", 1200, INC), ("Otros ingresos", 300, INC),
+            ("Coste de mercancía", c(5600), {"subtotalAfter": True, "subtotalName": "Margen bruto"} if after else None),
+            ("Personal", c(2300), None), ("Logística", c(1250), None), ("Marketing", c(700), None), ("Amortizaciones", c(450), None),
+            ("EBIT", ebit, {"type": "subtotal"}), ("Gastos financieros", c(180), None), ("Impuesto de sociedades", c(240), None)]
+
+
 def d_sub(df=BAL, **kw): return dv(df, [("Concepto", "concept"), ("Grupo", "conceptGroup")], "Importe", **kw)
 
 
@@ -532,6 +552,24 @@ async def run(b):
         nt, r6 = await scene(b, "sub_free_lectura", d_sub(), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(SUB))
         J6 = " | ".join(r6["nodes"])
         check("free lectura: balance simple sin subtotales, y nota", "After" not in J6 and "subtotals" in nt, J6[:200] + " · " + nt)
+
+    # P&L ancho (una medida por línea): tipos por medida, subtotal por «Subtotal after» y por medida Subtotal que se comprueba.
+    if MODE == "pro":
+        n, r = await scene(b, "pl_ancho", d_wide(wide_pl()), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
+        J = " | ".join(r["nodes"])
+        print("    P&L ancho:", J[:400])
+        check("P&L ancho: Total income → Margen bruto → EBIT → Result con sus valores", all(x in J for x in ["Total income | 11.5K", "Margen bruto | 5.90K", "EBIT | 1.20K", "Result | 780"]), J[:400])
+        check("P&L ancho: la medida EBIT no se dibuja como línea, cuadra y no cuenta como cero", J.count("EBIT") == 1 and "do not match" not in n and "Zeros" not in n, n)
+        n2, r2 = await scene(b, "pl_ancho_negativos", d_wide(wide_pl(sign=-1)), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
+        check("P&L ancho: costes en negativo detectados solos, mismo resultado", "Result | 780" in " | ".join(r2["nodes"]), " | ".join(r2["nodes"])[:200])
+        n3, _ = await scene(b, "pl_ancho_descuadre", d_wide(wide_pl(ebit=1300)), 1200, 700, lic, view=1)
+        check("P&L ancho: medida Subtotal que no cuadra → aviso con las dos cifras", "Subtotal measures that do not match the lines: EBIT 1.30K ≠ 1.20K" in n3, n3)
+        await scene(b, "pl_ancho_informe", d_wide(wide_pl()), 600, 350, lic, view=1)
+        await scene(b, "pl_ancho_pequeno", d_wide(wide_pl()), 300, 200, lic, view=1)
+    else:
+        nt, r4 = await scene(b, "pl_ancho_free_lectura", d_wide(wide_pl()), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(SUB))
+        J4 = " | ".join(r4["nodes"])
+        check("free lectura P&L ancho: tipos sí (Result 780), escalones no, y nota", "Result | 780" in J4 and "Margen bruto" not in J4 and "subtotals" in nt, J4[:200] + " · " + nt)
 
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":

@@ -329,6 +329,12 @@ export class Visual implements IVisual {
     private cmpLost = { n: 0, sum: 0 };
     private colNames: string[] = [];
     private tipCols: DataViewValueColumn[] = [];
+    /** P&L ancho: medidas de Value (una por línea), escalones y subtotales que no cuadran. */
+    private wide = false;
+    private wideCols: DataViewValueColumn[] = [];
+    private wideSteps = 0;
+    private subMismatch: { name: string; meas: number; calc: number }[] = [];
+    private valColEff: DataViewValueColumn | undefined;
     private lastOptions: VisualUpdateOptions | null = null;
     private lastDv: DataView | undefined;
     private hasData = false;
@@ -533,8 +539,8 @@ export class Visual implements IVisual {
         if (PRO_STYLES.indexOf(this.s.template) >= 0) out.push({ id: "style", label: this.t("Feat_style", "style templates") });
         if (this.s.groupMode === "field" && this.roleBound("nodeGroup")) out.push({ id: "nodeGroup", label: this.t("Feat_nodeGroup", "group nodes by field") });
         if (this.roleBound("panel")) out.push({ id: "panel", label: this.t("Feat_panel", "small multiples") });
-        if (this.roleBound("conceptGroup") && this.roleBound("concept")) out.push({ id: "conceptGroup", label: this.t("Feat_conceptGroup", "income statement subtotals") });
-        if (this.roleBound("comparison")) out.push({ id: "comparison", label: this.t("Feat_comparison", "budget or prior period comparison") });
+        if ((this.roleBound("conceptGroup") && this.roleBound("concept")) || (this.wide && this.wideSteps > 1)) out.push({ id: "conceptGroup", label: this.t("Feat_conceptGroup", "income statement subtotals") });
+        if (this.roleBound("comparison") && !this.wide) out.push({ id: "comparison", label: this.t("Feat_comparison", "budget or prior period comparison") });
         return out;
     }
 
@@ -633,6 +639,16 @@ export class Visual implements IVisual {
         return String(v);
     }
 
+    private lineObj(c: DataViewValueColumn): { type?: string; subtotalAfter?: boolean; subtotalName?: string } {
+        return ((c.source as any)?.objects?.lines || {});
+    }
+
+    /** Tipo de una línea del P&L: el elegido en el panel; por defecto la primera es Ingreso y las demás Coste. */
+    private lineType(c: DataViewValueColumn, k: number): "income" | "cost" | "subtotal" {
+        const t = this.lineObj(c).type;
+        return t === "income" || t === "cost" || t === "subtotal" ? t : k === 0 ? "income" : "cost";
+    }
+
     private rowFormat(col: { objects?: powerbi.DataViewObjects[] } | undefined, i: number): string | undefined {
         const f = (col?.objects?.[i] as any)?.general?.formatString;
         return typeof f === "string" && f ? f : undefined;
@@ -660,17 +676,22 @@ export class Visual implements IVisual {
         this.model = null; this.items.clear(); this.idToItems.clear(); this.colors.clear(); this.linkColors.clear(); this.nodeFmt.clear();
         this.hasData = false; this.emptyReason = ""; this.colNames = []; this.rowVal = []; this.cmpName = ""; this.cmpLost = { n: 0, sum: 0 };
         const cat = dv?.categorical;
-        const cats = cat?.categories || [];
+        let cats = cat?.categories || [];
         const vcols: DataViewValueColumn[] = cat?.values ? Array.from(cat.values) : [];
         const byRole = (r: string) => cats.filter(c => c.source.roles?.[r]);
         const srcCol = byRole("source")[0], tgtCol = byRole("target")[0];
         const stageCols = byRole("stages");
         const conceptCol = byRole("concept")[0];
         const migr = byRole("entity").length + byRole("period").length + byRole("state").length;
-        const valCol = vcols.find(c => c.source.roles?.["values"]);
-        const cmpCol = vcols.find(c => c.source.roles?.["comparison"] && !c.source.roles?.["values"]);
+        let valCol = vcols.find(c => c.source.roles?.["values"]);
+        const valCols = vcols.filter(c => c.source.roles?.["values"]);
         this.tipCols = vcols.filter(c => c.source.roles?.["tooltips"]);
         const anyGroup = !!(srcCol || tgtCol || stageCols.length || conceptCol || migr);
+        // P&L en formato ancho: sin campos de nodo y dos o más medidas en Value, una por línea de la cuenta de resultados.
+        const wide = !anyGroup && valCols.length >= 2;
+        this.wide = wide; this.wideCols = wide ? valCols : []; this.wideSteps = 0; this.subMismatch = [];
+        // Comparison con líneas de P&L: emparejar por posición llegará después; hoy no se aplica (ni se anuncia).
+        const cmpCol = wide ? undefined : vcols.find(c => c.source.roles?.["comparison"] && !c.source.roles?.["values"]);
         if (!anyGroup && !valCol) { this.emptyReason = "landing"; return; }
         // Modo por roles, sin interruptor (SPEC §1). Combinación incompleta → pista, nunca error.
         if (srcCol || tgtCol) {
@@ -680,15 +701,60 @@ export class Visual implements IVisual {
         } else if (stageCols.length) {
             if (stageCols.length < 2) { this.emptyReason = "needStages"; return; }
             this.mode = "stages";
-        } else if (conceptCol) {
+        } else if (conceptCol || wide) {
             this.mode = "balance";
         } else if (migr) { this.emptyReason = "migration"; return; }
         else { this.emptyReason = "needFields"; return; }
         if (!valCol) { this.emptyReason = "needValue"; return; }
 
         const s = this.effective();
-        const n = (srcCol || stageCols[0] || conceptCol).values.length;
-        this.measureName = valCol.source.displayName;
+        let n = wide ? 0 : (srcCol || stageCols[0] || conceptCol).values.length;
+        // ── P&L ancho → filas virtuales r = fila · M + medida: el balance, la cascada, agrupar y los paneles no cambian ──
+        let wideF: { concept: (r: number) => string; group: (r: number) => string; order: string[]; names: (string | null)[]; checks: { j: number; k: number }[]; R: number; skip: (r: number) => boolean } | null = null;
+        if (wide) {
+            const M = valCols.length, R = valCols[0].values.length;
+            const rep = <T>(a: T[] | undefined): T[] | undefined => (a ? Array.from({ length: R * M }, (_, r) => a[Math.floor(r / M)]) : undefined);
+            const types = valCols.map((c, k) => this.lineType(c, k));
+            // Signo de los costes: el elegido en la tarjeta; sin tocarla, el de los datos (suma de las líneas de coste).
+            const own = (dv.metadata?.objects as any)?.balance?.costsAs;
+            let costPos: boolean;
+            if (own === "positive" || own === "negative") costPos = own === "positive";
+            else { let t = 0; valCols.forEach((c, k) => { if (types[k] === "cost") for (let i = 0; i < R; i++) t += this.num(c.values[i]) ?? 0; }); costPos = t > 0; }
+            // Escalones: una medida de tipo Subtotal o «Subtotal after this line» cierra el escalón abierto.
+            const grpOf: number[] = new Array(M).fill(-1), first: string[] = [], names: (string | null)[] = [], checks: { j: number; k: number }[] = [];
+            let g = 0, open = false;
+            valCols.forEach((c, k) => {
+                const lo = this.lineObj(c);
+                if (types[k] === "subtotal") {
+                    if (open) { names[g] = c.source.displayName; checks.push({ j: g, k }); g++; open = false; }
+                    else if (g > 0) checks.push({ j: g - 1, k });
+                    return;
+                }
+                grpOf[k] = g;
+                if (!open) { first[g] = c.source.displayName; open = true; }
+                if (lo.subtotalAfter) { names[g] = String(lo.subtotalName || "").trim() || null; g++; open = false; }
+            });
+            this.wideSteps = first.length;
+            const flat: (number | null)[] = new Array(R * M).fill(null), objs: any[] = new Array(R * M);
+            const anyH = valCols.some(c => !!c.highlights);
+            const flatH: (number | null)[] | undefined = anyH ? new Array(R * M).fill(null) : undefined;
+            const sg = (k: number, v: number | null) => (v === null || types[k] === "subtotal" ? null : types[k] === "cost" && costPos ? -v : v);
+            for (let i = 0; i < R; i++) for (let k = 0; k < M; k++) {
+                const r = i * M + k, c = valCols[k];
+                flat[r] = sg(k, this.num(c.values[i]));
+                if (flatH) flatH[r] = c.highlights ? sg(k, this.num(c.highlights[i])) : null;
+                objs[r] = { general: { formatString: this.rowFormat(c, i) ?? c.source.format ?? "" } };
+            }
+            valCol = { source: valCols[0].source, values: flat, highlights: flatH, objects: objs } as any;
+            cats = cats.map(c => ({ ...c, values: rep(c.values as any[]), identity: rep(c.identity as any[]), objects: rep(c.objects as any[]) }) as any);
+            this.tipCols = this.tipCols.map(tc => ({ ...tc, values: rep(tc.values as any[]), objects: rep(tc.objects as any[]) }) as any);
+            wideF = { concept: r => valCols[r % M].source.displayName, group: r => first[grpOf[r % M]], order: first.slice(), names, checks, R, skip: r => types[r % M] === "subtotal" };
+            n = R * M;
+            if (!first.length) { this.emptyReason = "nodata"; return; }
+        }
+        this.valColEff = valCol;
+        const costsPos = !wide && s.costsAs === "positive";
+        this.measureName = wide ? this.t("UI_Amount", "Amount") : valCol.source.displayName;
         this.valueFormat = valCol.source.format || undefined;
         const vals = valCol.values as unknown[];
         const hls = (valCol.highlights as unknown[]) || null;
@@ -699,12 +765,13 @@ export class Visual implements IVisual {
         const srcF = srcCol ? ((i: number) => lab(srcCol, i)) : undefined;
         const tgtF = tgtCol ? ((i: number) => lab(tgtCol, i)) : undefined;
         const stageF = stageCols.length ? ((c: number, i: number) => { const v = stageCols[c].values[i]; return v === null || v === undefined || v === "" ? null : lab(stageCols[c], i); }) : undefined;
-        const conceptF = conceptCol ? ((i: number) => lab(conceptCol, i)) : undefined;
+        const conceptF = wideF ? wideF.concept : conceptCol ? ((i: number) => lab(conceptCol, i)) : undefined;
         // Subtotales (Pro): Concept group en el orden del modelo (Sort by column manda). Sin Pro activo, balance simple.
         const cgCol = this.mode === "balance" && this.proActive ? byRole("conceptGroup")[0] : undefined;
-        const cgF = cgCol ? ((i: number) => { const v = cgCol.values[i]; return v === null || v === undefined || v === "" ? blank : lab(cgCol, i); }) : null;
-        const cgOrder: string[] = [];
-        if (cgF) for (let i = 0; i < n; i++) {
+        const cgF = wideF ? (this.proActive && wideF.order.length > 1 ? wideF.group : null)
+            : cgCol ? ((i: number) => { const v = cgCol.values[i]; return v === null || v === undefined || v === "" ? blank : lab(cgCol, i); }) : null;
+        const cgOrder: string[] = wideF && cgF ? wideF.order.slice() : [];
+        if (cgF && !wideF) for (let i = 0; i < n; i++) {
             const v = valueOf(i);
             if (v === null || !isFinite(v) || v === 0) continue;
             const g = cgF(i);
@@ -728,7 +795,7 @@ export class Visual implements IVisual {
         const build = (val: (i: number) => number | null, hl: ((i: number) => number | null) | null): { grp: GroupOut; model: Model } => {
         const grp = this.mode === "stages" ? groupStages(n, stageCols.length, val, stageF, gOpts)
             : this.mode === "pairs" ? groupPairs(n, val, srcF, tgtF, gOpts)
-            : groupBalance(n, val, conceptF, s.costsAs === "positive", gOpts, cgF, cgOrder);
+            : groupBalance(n, val, conceptF, costsPos, gOpts, cgF, cgOrder);
         const model = buildModel({
             mode: this.mode, n,
             value: val,
@@ -739,10 +806,12 @@ export class Visual implements IVisual {
             stageEnd: grp.stageEnd,
             stageCount: stageCols.length, blankStage: s.blankStage, blankLabel: blank,
             concept: grp.concept ?? conceptF,
-            costsPositive: s.costsAs === "positive",
-            group: cgF ?? undefined, groupOrder: cgOrder, totalOwn: String(s.totalLabel || "").trim(),
-            subLabels: String(s.subtotalLabels || "").split(","),
-            afterLabel: g => this.t("UI_After", "After") + " " + g,
+            costsPositive: costsPos,
+            group: cgF ?? undefined, groupOrder: cgOrder,
+            totalOwn: String(s.totalLabel || "").trim() || (wideF ? this.t("UI_TotalIncome", "Total income") : ""),
+            subLabels: wideF ? [] : String(s.subtotalLabels || "").split(","),
+            stepNames: wideF ? wideF.names : undefined, skip: wideF?.skip,
+            afterLabel: g => (wideF ? this.t("UI_Subtotal", "Subtotal") + " " + (wideF.order.indexOf(g) + 1) : this.t("UI_After", "After") + " " + g),
             labels: {
                 total: String(s.totalLabel || "").trim() || this.t("UI_TotalIncome", "Total income"),
                 totalLoss: String(s.totalLabel || "").trim() || this.t("UI_Total", "Total"),
@@ -759,7 +828,7 @@ export class Visual implements IVisual {
         const cmpOf = cmpVals ? ((i: number) => this.num(cmpVals[i])) : null;
         if (cmpOf) {
             this.cmpName = cmpCol.source.displayName;
-            attachComparison(model, cmpOf, s.costsAs === "positive");
+            attachComparison(model, cmpOf, costsPos);
             for (let i = 0; i < n; i++) {
                 const v = valueOf(i), c = cmpOf(i);
                 if ((v === null || !isFinite(v) || v === 0) && c !== null && isFinite(c) && c !== 0) { this.cmpLost.n++; this.cmpLost.sum += c; }
@@ -767,7 +836,17 @@ export class Visual implements IVisual {
         }
         this.grp = grp;
         this.model = model;
+        // Medidas de tipo Subtotal: se comprueba que cuadran con las líneas (un error en la medida del cliente se ve aquí).
+        if (wideF) for (const ck of wideF.checks) {
+            const cs = model.cascade;
+            const calc = cs && !cs.fallback ? cs.values[ck.j] : !cs && wideF.order.length === 1 && model.balance ? model.balance.result : null;
+            if (calc === null || calc === undefined) continue;
+            let meas = 0;
+            for (let i = 0; i < wideF.R; i++) meas += this.num(valCols[ck.k].values[i]) ?? 0;
+            if (Math.abs(calc - meas) > 5e-4 * Math.max(Math.abs(calc), Math.abs(meas))) this.subMismatch.push({ name: valCols[ck.k].source.displayName, meas, calc });
+        }
         if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
+        else if (wide) this.colNames = new Array(model.ncol).fill("");
         else if (this.mode === "balance" && model.cascade && !model.cascade.fallback) {
             // Subtotales: cada columna de costes lleva el nombre de su grupo; la de los ingresos, el del primero.
             const cs = model.cascade, off = cs.first ? 1 : 0;
@@ -791,6 +870,7 @@ export class Visual implements IVisual {
             return b.createSelectionId();
         };
         const nodeCols = (nd: MNode): [DataViewCategoryColumn, number][] => {
+            if (wide) return []; // las líneas de un P&L son medidas: no filtran a otros visuales
             if (this.mode === "pairs") {
                 const out: [DataViewCategoryColumn, number][] = [];
                 if (nd.srcRows.length) out.push([srcCol, nd.srcRows[0]]);
@@ -809,7 +889,7 @@ export class Visual implements IVisual {
             if (!id) { id = idOf(allCats, r); rowIdCache.set(r, id); }
             return id;
         };
-        const idsOfRows = (rows: number[]) => Array.from(new Set(rows)).map(rowId);
+        const idsOfRows = (rows: number[]) => (wide ? [] : Array.from(new Set(rows)).map(rowId));
         const nodeSelector = new Map<string, any>();
         for (const nd of model.nodes) {
             const sel = nodeCols(nd).map(([c, r]) => idOf([c], r));
@@ -960,7 +1040,7 @@ export class Visual implements IVisual {
             names.slice(0, this.isPreview() ? PREVIEW_PANELS : MAX_PANELS).forEach((pname, pi) => {
                 const inP = rowsBy.get(pname);
                 const pb = build(i => (inP.has(i) ? valueOf(i) : null), hls ? (i => (inP.has(i) ? this.num(hls[i]) : null)) : null);
-                if (cmpOf) attachComparison(pb.model, i => (inP.has(i) ? cmpOf(i) : null), s.costsAs === "positive");
+                if (cmpOf) attachComparison(pb.model, i => (inP.has(i) ? cmpOf(i) : null), costsPos);
                 const pm = pb.model, pfx = "P" + pi + PSEP;
                 for (const nd of pm.nodes) {
                     const own = this.colors.get(nd.key);
@@ -1754,7 +1834,7 @@ export class Visual implements IVisual {
     }
 
     private fmtOfRowsCached(l: MLink): string | undefined {
-        const valCol = Array.from(this.lastDv?.categorical?.values || []).find(c => c.source.roles?.["values"]);
+        const valCol = this.valColEff;
         if (!valCol) return this.valueFormat;
         return this.fmtOfRows(valCol, l.rows);
     }
@@ -1792,6 +1872,11 @@ export class Visual implements IVisual {
             msgs.push(this.t("UI_Income", "Income") + " " + f(b.income) + " − " + this.t("UI_Costs", "Costs") + " " + f(b.costs) + " = " +
                 (b.loss ? this.t("UI_Loss", "Loss") + " " + f(-b.result) : this.t("UI_Result", "Result") + " " + f(b.result)));
         }
+        if (this.subMismatch.length)
+            msgs.push(this.t("UI_SubMismatch", "Subtotal measures that do not match the lines:") + " " +
+                this.subMismatch.slice(0, 2).map(x => x.name + " " + f(x.meas) + " ≠ " + f(x.calc)).join(", ") + (this.subMismatch.length > 2 ? " +" + (this.subMismatch.length - 2) : ""));
+        if (this.wide && this.isEditing() && !this.formatMode && this.roleBound("comparison"))
+            msgs.push(this.t("UI_CmpLinesLater", "Comparison with P&L lines: not available yet"));
         if (m.cascade?.fallback)
             msgs.push(this.t("UI_SubFallback", "Subtotals not drawn, costs exceed the running total at:") + " " + m.cascade.fallback);
         if (this.cmpName && this.cmpLost.n > 0)
@@ -2300,7 +2385,7 @@ export class Visual implements IVisual {
             needTarget: ["Landing_NeedTarget", "Add a field to Target as well: pairs mode needs Source and Target."],
             needStages: ["Landing_NeedStages", "Add a second field to Stages: one column per field."],
             needValue: ["Landing_NeedValue", "Add a measure to Value."],
-            needFields: ["Landing_NeedFields", "Add the node fields: Source and Target, Stages, or Concept."],
+            needFields: ["Landing_NeedFields", "Add the node fields: Source and Target, Stages, or Concept. For a P&L, two or more measures in Value."],
             migration: ["Landing_Migration", "Entity + Period + State: migration mode arrives in a later version of this visual."],
             nodata: ["UI_NoData", "No positive values to draw with the current filters."],
         };
@@ -2396,7 +2481,7 @@ export class Visual implements IVisual {
      * positivo, pasos vacíos), las reglas fx y la accesibilidad, que es de quien edita. Los textos nunca viajan.
      */
     private static readonly FORMATO_FUERA = ["style.guide", "style.copyFormat", "order", "clustering", "nodes.fill", "nodes.nodeColor",
-        "flows.fill", "labels.units", "balance.costsAs", "accessibility"];
+        "flows.fill", "labels.units", "balance.costsAs", "lines", "accessibility"];
 
     /**
      * Lista blanca sacada del panel de formato del Sankey. La pieza común lee tarjetas de formattingSettings; este
@@ -2510,7 +2595,7 @@ export class Visual implements IVisual {
             const items: [boolean, string, string][] = [
                 [this.mode === "pairs", this.t("Guide_Pairs", "Pairs"), this.t("Guide_PairsWhy", "Source + Target: a flow table, cycles allowed")],
                 [this.mode === "stages", this.t("Role_stages", "Stages"), this.t("Guide_StagesWhy", "two to ten fields, one column each")],
-                [this.mode === "balance", this.t("Guide_Balance", "Balance"), this.t("Guide_BalanceWhy", "Concept + signed amount: income → total → costs and result")],
+                [this.mode === "balance", this.t("Guide_Balance", "P&L"), this.t("Guide_BalanceWhy", "One measure per line in Value (or Concept + signed amount): income → subtotals → result")],
             ];
             const lista = document.createElement("div"); lista.setAttribute("role", "list");
             for (const [hecho, nombre, porque] of items) {
@@ -2756,6 +2841,26 @@ export class Visual implements IVisual {
         const tpls: [string, string, string][] = [["report", "Enum_tpl_report", "Report theme"], ["classic", "Enum_tpl_classic", "Classic"],
             ...PRO_STYLES.map(k => [k, "Enum_tpl_" + k, k.charAt(0).toUpperCase() + k.slice(1) + " (Pro)"] as [string, string, string])];
 
+        // P&L ancho: una tarjeta con un grupo por medida (selector de la medida), en el orden del pozo.
+        const ltypes: [string, string, string][] = [["income", "Enum_lt_income", "Income (adds)"], ["cost", "Enum_lt_cost", "Cost (subtracts)"], ["subtotal", "Enum_lt_subtotal", "Subtotal (closes a step)"]];
+        const lineDescs: any[] = [];
+        const lineGroups = this.wide ? this.wideCols.map((c, k) => {
+            const sel = { metadata: c.source.queryName };
+            const ds = (prop: string) => { const x = { objectName: "lines", propertyName: prop, selector: sel }; lineDescs.push(x); return x; };
+            const lo = this.lineObj(c), ty = this.lineType(c, k);
+            const list = ltypes.map(([value, key, f]) => ({ value, displayName: T(key, f) }));
+            const slices: any[] = [{ uid: `lines_type_${k}`, displayName: name("lines", "type", "Line type"),
+                control: { type: powerbi.visuals.FormattingComponent.Dropdown, properties: { descriptor: ds("type"), value: list.find(x => x.value === ty), items: list } as any } }];
+            if (ty !== "subtotal") {
+                slices.push({ uid: `lines_after_${k}`, displayName: name("lines", "subtotalAfter", "Subtotal after this line (Pro)"),
+                    control: { type: powerbi.visuals.FormattingComponent.ToggleSwitch, properties: { descriptor: ds("subtotalAfter"), value: !!lo.subtotalAfter } } });
+                if (lo.subtotalAfter) slices.push({ uid: `lines_name_${k}`, displayName: name("lines", "subtotalName", "Subtotal name"),
+                    control: { type: powerbi.visuals.FormattingComponent.TextInput, properties: { descriptor: ds("subtotalName"), value: String(lo.subtotalName || ""), placeholder: "" } } });
+            }
+            return { uid: `lines_g${k}`, displayName: c.source.displayName, slices };
+        }) : [];
+        const lineCards = lineGroups.length ? [{ uid: "lines_card", displayName: T("Obj_lines", "P&L lines"), groups: lineGroups, revertToDefaultDescriptors: lineDescs }] : [];
+
         return { cards: [
             card("style", "Style template", [dd("style", "template", "Template", s.template, tpls), tog("style", "guide", "Setup guide", s.guide),
                 tog("style", "copyFormat", "Copy or paste format", s.copyFormat)]),
@@ -2795,6 +2900,7 @@ export class Visual implements IVisual {
                 dd("comparison", "labels", "Change in labels", s.cmpLabel, [["pct", "Enum_cl_pct", "Percent"], ["abs", "Enum_cl_abs", "Value"], ["off", "Enum_cl_off", "Off"]]),
                 col("comparison", "color", "Mark color (empty = automatic)", s.cmpColor),
             ]),
+            ...lineCards,
             card("labels", "Labels", [
                 tog("labels", "show", "Node labels", s.labels),
                 dd("labels", "content", "Node label content", s.labelContent, [["all", "Enum_lc_all", "Name, value and % of stage"], ["value", "Enum_lc_value", "Name and value"],

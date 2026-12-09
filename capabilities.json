@@ -1,6 +1,14 @@
 {
   "dataRoles": [
     {
+      "name": "values",
+      "kind": "Measure",
+      "displayName": "Value",
+      "displayNameKey": "Role_values",
+      "description": "The size of each flow. For a P&L, one measure per line in statement order (revenue, costs, subtotals), or one signed amount with Concept.",
+      "descriptionKey": "Role_values_Desc"
+    },
+    {
       "name": "source",
       "kind": "Grouping",
       "displayName": "Source",
@@ -29,7 +37,7 @@
       "kind": "Grouping",
       "displayName": "Concept",
       "displayNameKey": "Role_concept",
-      "description": "Income statement lines with a signed amount: income positive, costs negative (balance mode). Locked while Source, Target or Stages has a field: remove it first.",
+      "description": "P&L line of each row, with one signed amount in Value: income positive, costs negative. Or leave it empty and put one measure per P&L line in Value. Locked while Source, Target or Stages has a field: remove it first.",
       "descriptionKey": "Role_concept_Desc"
     },
     {
@@ -79,14 +87,6 @@
       "displayNameKey": "Role_panel",
       "description": "One diagram per value, on a shared scale.",
       "descriptionKey": "Role_panel_Desc"
-    },
-    {
-      "name": "values",
-      "kind": "Measure",
-      "displayName": "Value",
-      "displayNameKey": "Role_values",
-      "description": "The size of each flow, or the signed amount in balance mode.",
-      "descriptionKey": "Role_values_Desc"
     },
     {
       "name": "comparison",
@@ -248,6 +248,47 @@
             "max": 0
           },
           "entity": {
+            "max": 0
+          },
+          "period": {
+            "max": 0
+          },
+          "state": {
+            "max": 0
+          },
+          "nodeGroup": {
+            "max": 1
+          },
+          "panel": {
+            "max": 1
+          },
+          "values": {
+            "max": 30
+          },
+          "comparison": {
+            "max": 30
+          },
+          "tooltips": {
+            "max": 10
+          }
+        },
+        {
+          "source": {
+            "max": 0
+          },
+          "target": {
+            "max": 0
+          },
+          "stages": {
+            "max": 0
+          },
+          "concept": {
+            "max": 0
+          },
+          "conceptGroup": {
+            "max": 0
+          },
+          "entity": {
             "max": 1
           },
           "period": {
@@ -336,13 +377,13 @@
         "values": {
           "select": [
             {
-              "bind": {
-                "to": "values"
+              "for": {
+                "in": "values"
               }
             },
             {
-              "bind": {
-                "to": "comparison"
+              "for": {
+                "in": "comparison"
               }
             },
             {
@@ -941,8 +982,51 @@
         }
       }
     },
+    "lines": {
+      "displayName": "P&L lines",
+      "displayNameKey": "Obj_lines",
+      "properties": {
+        "type": {
+          "displayName": "Line type",
+          "displayNameKey": "Prop_lines_type",
+          "type": {
+            "enumeration": [
+              {
+                "value": "income",
+                "displayName": "Income (adds)",
+                "displayNameKey": "Enum_lt_income"
+              },
+              {
+                "value": "cost",
+                "displayName": "Cost (subtracts)",
+                "displayNameKey": "Enum_lt_cost"
+              },
+              {
+                "value": "subtotal",
+                "displayName": "Subtotal (closes a step)",
+                "displayNameKey": "Enum_lt_subtotal"
+              }
+            ]
+          }
+        },
+        "subtotalAfter": {
+          "displayName": "Subtotal after this line (Pro)",
+          "displayNameKey": "Prop_lines_subtotalAfter",
+          "type": {
+            "bool": true
+          }
+        },
+        "subtotalName": {
+          "displayName": "Subtotal name",
+          "displayNameKey": "Prop_lines_subtotalName",
+          "type": {
+            "text": true
+          }
+        }
+      }
+    },
     "balance": {
-      "displayName": "Balance",
+      "displayName": "P&L",
       "displayNameKey": "Obj_balance",
       "properties": {
         "costsAs": {
