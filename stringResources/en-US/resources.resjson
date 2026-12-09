@@ -74,6 +74,8 @@
   "Prop_clustering_threshold": "Small: below % of the stage",
   "Prop_clustering_topN": "Keep the top N per stage (0 = all)",
   "Prop_comparison_color": "Mark color (empty = automatic)",
+  "Prop_comparison_explain": "What explains the change",
+  "Prop_comparison_explainCount": "Flows in the explanation",
   "Prop_comparison_ghost": "Comparison mark on ribbons",
   "Prop_comparison_labels": "Change in labels",
   "Prop_flows_arrows": "Directional arrows",

@@ -108,3 +108,29 @@
 .tcsk-badge { cursor: pointer; }
 .tcsk-badge-h { visibility: hidden; }
 .tcsk-node:hover .tcsk-badge-h, .tcsk-node:focus-visible .tcsk-badge-h { visibility: visible; }
+
+// «What explains the change» (Pro): panel a la derecha del diagrama, mismo tipo de letra que las etiquetas.
+.tcsk-explain {
+    display: none;
+    position: absolute;
+    top: 0;
+    right: 0;
+    box-sizing: border-box;
+    flex-direction: column;
+    padding: 4px 6px 4px 10px;
+    border-left: 1px solid #E1DFDD;
+    overflow: hidden;
+    line-height: 1.25;
+}
+.tcsk-ex-title { font-weight: 600; margin-bottom: 2px; }
+.tcsk-ex-sub { font-size: 0.9em; margin-bottom: 6px; }
+.tcsk-ex-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcsk-ex-total { font-weight: 600; }
+.tcsk-ex-list { overflow-y: auto; min-height: 0; }
+.tcsk-ex-row { padding: 3px 0 4px; cursor: default; }
+.tcsk-ex-hot:hover { background: rgba(127, 127, 127, 0.08); }
+.tcsk-ex-head { display: flex; gap: 6px; }
+.tcsk-ex-name { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcsk-ex-val { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.tcsk-ex-bar { height: 4px; margin-top: 2px; }
+.tcsk-ex-fill { height: 100%; border-radius: 2px; opacity: 0.8; }

@@ -477,9 +477,46 @@ async def run(b):
             return await pg.evaluate("() => JSON.stringify((window.__tips || []).slice(-1))")
         _, tp = await scene(b, "cmp_tooltip", with_cmp(d_stages(), lambda v: v / 1.1), 1200, 700, lic, view=1, extra=tip)
         print("    tooltip comparación:", (tp or "")[:300])
+        # «What explains the change»: flujos que más mueven el total; lo mostrado + «Other flows» = el cambio total.
+        EXP = """() => { const el = document.querySelector('.tcsk-explain'); const rows = Array.from(document.querySelectorAll('.tcsk-ex-row'));
+            return { disp: el ? getComputedStyle(el).display : 'none', w: el ? el.getBoundingClientRect().width : 0,
+              svgW: parseFloat(document.querySelector('svg').getAttribute('width')),
+              names: rows.map(r => r.querySelector('.tcsk-ex-name').textContent), d: rows.map(r => parseFloat(r.getAttribute('data-d'))),
+              total: (document.querySelector('.tcsk-ex-total') || {}).textContent || '' }; }"""
+        def explain_data(d):
+            vals = d["categorical"]["values"][0]["values"]
+            cs = [float(v) * (0.7 + 0.1 * (i % 7)) for i, v in enumerate(vals)]
+            d = with_cmp(d, lambda v: v); d["categorical"]["values"][-1]["values"] = cs
+            return d, vals, cs
+        de, vs, cs = explain_data(d_stages())
+        _, ex = await scene(b, "explain_etapas", de, 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(EXP))
+        dt = sum(vs) - sum(cs)
+        ds = sorted([v - c for v, c in zip(vs, cs) if abs(v - c) > 1e-9], key=lambda x: -abs(x))
+        check("explain: panel a la derecha, el diagrama le deja sitio", ex["disp"] == "flex" and ex["w"] >= 200 and ex["svgW"] <= 1200 - ex["w"] + 1, f"{ex['disp']} w={ex['w']} svg={ex['svgW']}")
+        check("explain: 5 flujos + Other, del mayor cambio al menor", len(ex["d"]) == 6 and abs(ex["d"][0] - ds[0]) < 1e-6 and "Other flows" in ex["names"][-1] and all(abs(ex["d"][k]) >= abs(ex["d"][k + 1]) for k in range(4)), f"{ex['names']} {ex['d'][:2]} esperado {ds[:2]}")
+        check("explain: el puente cuadra (Σ = cambio total)", abs(sum(ex["d"]) - dt) < 1e-6 * max(1, abs(dt)), f"{sum(ex['d'])} vs {dt}")
+        check("explain: recorridos completos en etapas", all(n.count("→") == 2 for n in ex["names"][:5]), str(ex["names"][:2]))
+        dp, _, _ = explain_data(d_pairs())
+        async def exhov(pg):
+            await pg.hover(".tcsk-ex-hot")
+            return await pg.evaluate("() => document.querySelectorAll('.tcsk-trace').length")
+        _, nh = await scene(b, "explain_pares_hover", dp, 1200, 700, lic, view=1, extra=exhov)
+        check("explain: pasar por un flujo de pares resalta su cinta", nh > 0, str(nh))
+        dpo, _, _ = explain_data(d_pairs(objects={"comparison": {"explain": False}}))
+        _, eo = await scene(b, "explain_off", dpo, 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(EXP))
+        check("explain: apagado no ocupa sitio", eo["disp"] == "none" and eo["svgW"] == 1200, str(eo["disp"]) + " " + str(eo["svgW"]))
+        de2, _, _ = explain_data(d_stages())
+        _, es = await scene(b, "explain_pequeno", de2, 500, 300, lic, view=1, extra=lambda pg: pg.evaluate(EXP))
+        check("explain: en pequeño no sale", es["disp"] == "none", es["disp"])
+        de3, _, _ = explain_data(d_stages(objects={"comparison": {"explainCount": 3}, "style": {"template": "boardroom"}}))
+        _, e3 = await scene(b, "explain_3_boardroom", de3, 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(EXP))
+        check("explain: Flows in the explanation = 3", len(e3["d"]) == 4, str(e3["names"]))
     else:
         nt, c6 = await scene(b, "cmp_free_lectura", with_cmp(d_stages(), lambda v: v / 1.1), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(CMP))
         check("free lectura: sin marca ni cambio, y nota", c6["ghosts"] == 0 and not any("+10" in t for t in c6["flow"]) and "comparison" in nt, nt)
+        _, ef = await scene(b, "explain_free_lectura", with_cmp(d_stages(), lambda v: v / 1.1), 1200, 700, lic, view=0,
+                            extra=lambda pg: pg.evaluate("() => getComputedStyle(document.querySelector('.tcsk-explain')).display"))
+        check("free lectura: sin «What explains the change»", ef == "none", ef)
 
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":

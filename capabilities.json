@@ -702,6 +702,20 @@
               }
             }
           }
+        },
+        "explain": {
+          "displayName": "What explains the change",
+          "displayNameKey": "Prop_comparison_explain",
+          "type": {
+            "bool": true
+          }
+        },
+        "explainCount": {
+          "displayName": "Flows in the explanation",
+          "displayNameKey": "Prop_comparison_explainCount",
+          "type": {
+            "numeric": true
+          }
         }
       }
     },

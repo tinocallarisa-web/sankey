@@ -90,6 +90,8 @@
   "Enum_cl_abs": "Value",
   "Enum_cl_off": "Off",
   "Prop_comparison_color": "Mark color (empty = automatic)",
+  "Prop_comparison_explain": "What explains the change",
+  "Prop_comparison_explainCount": "Flows in the explanation",
   "Obj_labels": "Labels",
   "Prop_labels_show": "Node labels",
   "Prop_labels_content": "Node label content",

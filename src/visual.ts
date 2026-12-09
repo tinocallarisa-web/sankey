@@ -29,6 +29,7 @@ import { createProWatermark, renderProWatermark } from "./comun/watermark";
 import { styleSeriesColor } from "./comun/paleta";
 import { FONT_STACK, fontStack, ptToPx, TEXT_DEFAULTS, formatterFor, formatPercent } from "./comun/tipografia";
 import { buildModel, attachComparison, Model, MNode, MLink, DataMode, SEP } from "./model";
+import { explainChange, Explain, FlowKey } from "./explain";
 import { layout, ribbonPath, backPath, LayoutOut, LNode, Rect } from "./layout";
 import { groupStages, groupPairs, GroupOut } from "./grouping";
 import { crearPanelFormato, cambiosFormato, EspecificacionFormato, PanelFormato, PropiedadFormato } from "./comun/plantilla";
@@ -102,7 +103,7 @@ interface Settings {
     smTitleAlign: string; smBackground: string; smBorder: boolean; smBorderColor: string;
     hcMode: string; a11yFocusColor: string; a11yFocusWidth: number; minTextSize: number;
     background: string; bgTransparent: boolean;
-    cmpGhost: boolean; cmpLabel: string; cmpColor: string;
+    cmpGhost: boolean; cmpLabel: string; cmpColor: string; cmpExplain: boolean; cmpExplainN: number;
 }
 
 /** Tamaños de letra en pt (tabla común de la colección, src/comun/tipografia.ts). */
@@ -125,6 +126,8 @@ const DEFAULTS: Settings = {
     background: "", bgTransparent: false,
     // Comparison (Pro): marca de la comparación al final de cada cinta y cambio en % en las etiquetas.
     cmpGhost: true, cmpLabel: "pct", cmpColor: "",
+    // «What explains the change»: panel a la derecha con los 5 flujos que más mueven el total (puente que cuadra).
+    cmpExplain: true, cmpExplainN: 5,
 };
 
 /** Clave de ajuste → [objeto, propiedad] de capabilities.json (tools/gen_capabilities.py). */
@@ -148,6 +151,7 @@ const PROPS: Record<keyof Settings, [string, string]> = {
     minTextSize: ["accessibility", "minTextSize"],
     background: ["background", "color"], bgTransparent: ["background", "transparent"],
     cmpGhost: ["comparison", "ghost"], cmpLabel: ["comparison", "labels"], cmpColor: ["comparison", "color"],
+    cmpExplain: ["comparison", "explain"], cmpExplainN: ["comparison", "explainCount"],
 };
 
 /**
@@ -267,6 +271,9 @@ export class Visual implements IVisual {
     private landingEl: HTMLDivElement;
     private watermarkEl: HTMLDivElement;
     private noteEl: HTMLDivElement;
+    /** «What explains the change» (Pro): panel HTML a la derecha del diagrama. */
+    private explainEl: HTMLDivElement;
+    private explain: Explain | null = null;
     private guideEl: HTMLDivElement;
     private liveEl: HTMLDivElement;
     private stampEl: HTMLDivElement;
@@ -378,6 +385,10 @@ export class Visual implements IVisual {
         this.noteEl = document.createElement("div");
         this.noteEl.className = "tcsk-note";
         this.root.appendChild(this.noteEl);
+        this.explainEl = document.createElement("div");
+        this.explainEl.className = "tcsk-explain";
+        this.explainEl.setAttribute("role", "region");
+        this.root.appendChild(this.explainEl);
         this.liveEl = document.createElement("div");
         this.liveEl.className = "tcsk-live";
         this.liveEl.setAttribute("aria-live", "polite");
@@ -650,7 +661,7 @@ export class Visual implements IVisual {
     private readData(): void {
         const dv = this.lastDv;
         this.model = null; this.items.clear(); this.idToItems.clear(); this.colors.clear(); this.linkColors.clear(); this.nodeFmt.clear();
-        this.hasData = false; this.emptyReason = ""; this.colNames = []; this.rowVal = []; this.cmpName = ""; this.cmpLost = { n: 0, sum: 0 };
+        this.hasData = false; this.emptyReason = ""; this.colNames = []; this.rowVal = []; this.cmpName = ""; this.cmpLost = { n: 0, sum: 0 }; this.explain = null;
         const cat = dv?.categorical;
         const cats = cat?.categories || [];
         const vcols: DataViewValueColumn[] = cat?.values ? Array.from(cat.values) : [];
@@ -730,6 +741,28 @@ export class Visual implements IVisual {
                 const v = valueOf(i), c = cmpOf(i);
                 if ((v === null || !isFinite(v) || v === 0) && c !== null && isFinite(c) && c !== 0) { this.cmpLost.n++; this.cmpLost.sum += c; }
             }
+            // «What explains the change»: con los nombres que se dibujan (agrupar y plegar incluidos).
+            const srcN = grp.src ?? srcF, tgtN = grp.tgt ?? tgtF, stN = grp.stage ?? stageF;
+            const K = stageCols.length;
+            const flowOf = (i: number): FlowKey | null => {
+                if (this.mode === "pairs") {
+                    const a = srcN(i), z = tgtN(i);
+                    return { key: a + SEP + z, name: a + " → " + z, link: "l:p" + SEP + a + "\u0002p" + SEP + z };
+                }
+                const path: string[] = [];
+                for (let c = 0; c < K; c++) {
+                    let nm = stN(c, i);
+                    if (nm === null) {
+                        if (s.blankStage === "skip") continue;
+                        if (s.blankStage === "end") break;
+                        nm = blank;
+                    }
+                    path.push(nm);
+                    if (grp.stageEnd && grp.stageEnd(c, i)) break;
+                }
+                return path.length < 2 ? null : { key: path.join(SEP), name: path.join(" → ") };
+            };
+            this.explain = explainChange(n, valueOf, cmpOf, flowOf, Math.round(clamp(s.cmpExplainN, 1, 10)));
         }
         this.grp = grp;
         this.model = model;
@@ -1051,7 +1084,7 @@ export class Visual implements IVisual {
         this.hoverKey = null;
         this.renderStamp();
         if (!this.hasData) {
-            this.clearSvg(); this.noteEl.style.display = "none";
+            this.clearSvg(); this.noteEl.style.display = "none"; this.explainEl.style.display = "none";
             renderProWatermark(this.watermarkEl, null);
             this.landing(vp.width, vp.height);
             this.warnings();
@@ -1062,7 +1095,10 @@ export class Visual implements IVisual {
         const s = this.effective();
         const notes = this.statusItems();
         const noteH = notes.length && s.statusShow ? Math.ceil(this.fz(TEXT_DEFAULTS.note) + 6) : 0;
-        this.render(s, vp.width, Math.max(60, vp.height - noteH));
+        const bodyH = Math.max(60, vp.height - noteH);
+        const exW = this.explainWidth(s, vp.width, bodyH);
+        this.render(s, vp.width - exW, bodyH);
+        this.renderExplain(s, exW, bodyH);
         this.setNote(notes.concat(this.drawNotes));
         this.renderWatermark(vp.width, vp.height);
         this.renderGuide();
@@ -1070,6 +1106,81 @@ export class Visual implements IVisual {
         this.warnings();
         this.notifyProFeatureBlocked();
         this.paint();
+    }
+
+    /** Ancho del panel «What explains the change»: solo con comparación, a partir de tamaño medio y con sitio. */
+    private explainWidth(s: Settings, W: number, H: number): number {
+        const e = this.explain;
+        if (!e || !this.cmpName || !s.cmpExplain || this.tier === "s" || W < 600 || H < 180) return 0;
+        if (!e.items.length && Math.abs(e.other) === 0) return 0;
+        return Math.round(clamp(W * 0.28, 200, 320));
+    }
+
+    /**
+     * «What explains the change» (Pro): comparación → valor actual, y los flujos que más lo mueven con su cambio y una barra
+     * proporcional; «Other flows» cierra el puente (lo mostrado + el resto = el cambio total). Pasar el ratón por un flujo de
+     * pares resalta su cinta.
+     */
+    private renderExplain(s: Settings, pw: number, H: number): void {
+        const el = this.explainEl;
+        while (el.firstChild) el.removeChild(el.firstChild);
+        const e = this.explain;
+        el.style.display = pw && e ? "flex" : "none";
+        if (!pw || !e) return;
+        const hc = this.hc(), lk = this.look();
+        const ink = hc.on ? hc.fg : this.inkMain(), dim = hc.on ? hc.fg : this.inkDim();
+        const up = hc.on ? hc.fg : (lk?.up || "#2E7D32"), down = hc.on ? hc.fg : (lk?.down || "#C62828");
+        const fs = this.fz(s.labelFontSize), fam = this.fam(s.labelFontFamily);
+        el.style.width = pw + "px"; el.style.height = H + "px";
+        el.style.fontFamily = fam; el.style.fontSize = fs + "px"; el.style.color = ink; // tipografia: px (fz devuelve px desde pt)
+        el.style.borderLeftColor = hc.on ? hc.fg : (lk?.grid || "#E1DFDD");
+        const f = (v: number) => this.fmtShort(v, this.valueFormat);
+        const eps = 1e-9 * Math.max(Math.abs(e.total), Math.abs(e.cmpTotal), 1);
+        const sg = (d: number) => (Math.abs(d) <= eps ? "±0" : (d > 0 ? "+" : "−") + f(Math.abs(d)));
+        const mk = (cls: string, txt?: string, parent: HTMLElement = el) => {
+            const d = document.createElement("div"); d.className = cls; if (txt !== undefined) d.textContent = txt; parent.appendChild(d); return d;
+        };
+        const title = this.t("UI_Explain", "What explains the change");
+        el.setAttribute("aria-label", title);
+        mk("tcsk-ex-title", title);
+        const dt = e.total - e.cmpTotal;
+        const pc = e.cmpTotal > 0 && Math.abs(dt) > eps ? " (" + (dt > 0 ? "+" : "−") + this.pct(Math.abs(dt) / e.cmpTotal) + ")" : "";
+        const sub = mk("tcsk-ex-sub");
+        sub.style.color = dim;
+        mk("tcsk-ex-line", this.cmpName + " " + f(e.cmpTotal) + " → " + this.measureName + " " + f(e.total), sub);
+        const tot = mk("tcsk-ex-line tcsk-ex-total", this.t("UI_ExplainTotal", "Change:") + " " + sg(dt) + pc, sub);
+        tot.style.color = ink;
+        const rows: { name: string; d: number; v?: number; c?: number; link?: string }[] = e.items.map(it => ({ name: it.name, d: it.d, v: it.v, c: it.c, link: it.link }));
+        if (e.otherN > 0 && Math.abs(e.other) > eps)
+            rows.push({ name: this.t("UI_ExplainOther", "Other flows") + " (" + e.otherN + ")", d: e.other });
+        const max = Math.max(...rows.map(r => Math.abs(r.d)), eps);
+        const list = mk("tcsk-ex-list");
+        list.setAttribute("role", "list");
+        for (const r of rows) {
+            const row = mk("tcsk-ex-row", undefined, list);
+            row.setAttribute("role", "listitem");
+            row.setAttribute("data-d", String(r.d));
+            const head = mk("tcsk-ex-head", undefined, row);
+            mk("tcsk-ex-name", r.name, head);
+            const tag = r.c === 0 ? " · " + this.t("UI_New", "new") : r.v === 0 ? " · " + this.t("UI_Lost", "lost") : "";
+            mk("tcsk-ex-val", sg(r.d) + tag, head);
+            const bar = mk("tcsk-ex-bar", undefined, row);
+            const fill = mk("tcsk-ex-fill", undefined, bar);
+            fill.style.width = (Math.abs(r.d) / max * 100).toFixed(1) + "%";
+            fill.style.background = r.d >= 0 ? up : down;
+            if (hc.on && r.d < 0) fill.style.background = "repeating-linear-gradient(45deg," + hc.fg + " 0 2px,transparent 2px 4px)";
+            const tip = [r.name];
+            if (r.c !== undefined) tip.push(this.cmpName + ": " + f(r.c), this.measureName + ": " + f(r.v));
+            tip.push(this.t("UI_ExplainTotal", "Change:") + " " + sg(r.d));
+            row.title = tip.join("\n");
+            row.setAttribute("aria-label", tip.join(", "));
+            const link = r.link;
+            if (link && this.items.has(link)) {
+                row.classList.add("tcsk-ex-hot");
+                row.addEventListener("mouseenter", () => this.setHover(link));
+                row.addEventListener("mouseleave", () => this.setHover(null));
+            }
+        }
     }
 
     private renderStamp(): void {
@@ -2690,6 +2801,8 @@ export class Visual implements IVisual {
                 tog("comparison", "ghost", "Comparison mark on ribbons", s.cmpGhost),
                 dd("comparison", "labels", "Change in labels", s.cmpLabel, [["pct", "Enum_cl_pct", "Percent"], ["abs", "Enum_cl_abs", "Value"], ["off", "Enum_cl_off", "Off"]]),
                 col("comparison", "color", "Mark color (empty = automatic)", s.cmpColor),
+                tog("comparison", "explain", "What explains the change", s.cmpExplain),
+                num("comparison", "explainCount", "Flows in the explanation", s.cmpExplainN),
             ]),
             card("labels", "Labels", [
                 tog("labels", "show", "Node labels", s.labels),

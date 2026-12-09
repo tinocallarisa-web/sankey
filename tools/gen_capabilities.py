@@ -108,6 +108,8 @@ OBJECTS = [
         ("ghost", "Comparison mark on ribbons", "bool"),
         ("labels", "Change in labels", E(("pct", "Enum_cl_pct", "Percent"), ("abs", "Enum_cl_abs", "Value"), ("off", "Enum_cl_off", "Off"))),
         ("color", "Mark color (empty = automatic)", "color"),
+        ("explain", "What explains the change", "bool"),
+        ("explainCount", "Flows in the explanation", "num"),
     ]),
     ("labels", "Labels", [
         ("show", "Node labels", "bool"),
