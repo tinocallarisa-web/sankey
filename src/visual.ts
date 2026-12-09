@@ -1147,17 +1147,21 @@ export class Visual implements IVisual {
         const pc = e.cmpTotal > 0 && Math.abs(dt) > eps ? " (" + (dt > 0 ? "+" : "−") + this.pct(Math.abs(dt) / e.cmpTotal) + ")" : "";
         const sub = mk("tcsk-ex-sub");
         sub.style.color = dim;
-        mk("tcsk-ex-line", this.cmpName + " " + f(e.cmpTotal) + " → " + this.measureName + " " + f(e.total), sub);
+        // Pares: el total es la suma de todas las cintas (un nodo intermedio cuenta al entrar y al salir); se dice.
+        const allP = this.mode === "pairs" ? this.t("UI_ExplainAll", "All flows:") + " " : "";
+        mk("tcsk-ex-line", allP + this.cmpName + " " + f(e.cmpTotal) + " → " + this.measureName + " " + f(e.total), sub);
         const tot = mk("tcsk-ex-line tcsk-ex-total", this.t("UI_ExplainTotal", "Change:") + " " + sg(dt) + pc, sub);
         tot.style.color = ink;
-        const rows: { name: string; d: number; v?: number; c?: number; link?: string }[] = e.items.map(it => ({ name: it.name, d: it.d, v: it.v, c: it.c, link: it.link }));
+        const rows: { name: string; d: number; v?: number; c?: number; link?: string; other?: boolean }[] = e.items.map(it => ({ name: it.name, d: it.d, v: it.v, c: it.c, link: it.link }));
         if (e.otherN > 0 && Math.abs(e.other) > eps)
-            rows.push({ name: this.t("UI_ExplainOther", "Other flows") + " (" + e.otherN + ")", d: e.other });
+            rows.push({ name: this.t("UI_ExplainOther", "Other flows") + " (" + e.otherN + ")", d: e.other, other: true });
         const max = Math.max(...rows.map(r => Math.abs(r.d)), eps);
         const list = mk("tcsk-ex-list");
         list.setAttribute("role", "list");
         for (const r of rows) {
-            const row = mk("tcsk-ex-row", undefined, list);
+            // «Other flows» no es un flujo: barra gris y raya encima (prueba Desktop 09-12: parecía uno más).
+            const row = mk(r.other ? "tcsk-ex-row tcsk-ex-other" : "tcsk-ex-row", undefined, list);
+            if (r.other) row.style.borderTopColor = hc.on ? hc.fg : (lk?.grid || "#E1DFDD");
             row.setAttribute("role", "listitem");
             row.setAttribute("data-d", String(r.d));
             const head = mk("tcsk-ex-head", undefined, row);
@@ -1167,7 +1171,7 @@ export class Visual implements IVisual {
             const bar = mk("tcsk-ex-bar", undefined, row);
             const fill = mk("tcsk-ex-fill", undefined, bar);
             fill.style.width = (Math.abs(r.d) / max * 100).toFixed(1) + "%";
-            fill.style.background = r.d >= 0 ? up : down;
+            fill.style.background = r.other ? dim : r.d >= 0 ? up : down;
             if (hc.on && r.d < 0) fill.style.background = "repeating-linear-gradient(45deg," + hc.fg + " 0 2px,transparent 2px 4px)";
             const tip = [r.name];
             if (r.c !== undefined) tip.push(this.cmpName + ": " + f(r.c), this.measureName + ": " + f(r.v));

@@ -502,6 +502,9 @@ async def run(b):
             return await pg.evaluate("() => document.querySelectorAll('.tcsk-trace').length")
         _, nh = await scene(b, "explain_pares_hover", dp, 1200, 700, lic, view=1, extra=exhov)
         check("explain: pasar por un flujo de pares resalta su cinta", nh > 0, str(nh))
+        _, ep = await scene(b, "explain_pares", explain_data(d_pairs())[0], 1200, 700, lic, view=1,
+                            extra=lambda pg: pg.evaluate("() => document.querySelector('.tcsk-ex-sub').textContent"))
+        check("explain: en pares el total se rotula «All flows»", ep.startswith("All flows:"), ep)
         dpo, _, _ = explain_data(d_pairs(objects={"comparison": {"explain": False}}))
         _, eo = await scene(b, "explain_off", dpo, 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(EXP))
         check("explain: apagado no ocupa sitio", eo["disp"] == "none" and eo["svgW"] == 1200, str(eo["disp"]) + " " + str(eo["svgW"]))

@@ -183,6 +183,7 @@
   "UI_Expand": "Expand",
   "UI_ExpandDown": "Expand branch",
   "UI_Explain": "What explains the change",
+  "UI_ExplainAll": "All flows:",
   "UI_ExplainOther": "Other flows",
   "UI_ExplainTotal": "Change:",
   "UI_Flow": "Flow",

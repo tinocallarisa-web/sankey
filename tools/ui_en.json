@@ -8,6 +8,7 @@
  "UI_From": "From",
  "UI_New": "new",
  "UI_Explain": "What explains the change",
+ "UI_ExplainAll": "All flows:",
  "UI_ExplainTotal": "Change:",
  "UI_ExplainOther": "Other flows",
  "UI_Lost": "lost",
