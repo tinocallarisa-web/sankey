@@ -17,7 +17,7 @@
  * ciclos falsos. Balance: ingresos pequeños y costes pequeños, cada uno con su grupo.
  */
 
-import { SEP } from "./model";
+import { SEP, balanceKey } from "./model";
 
 export interface GroupOpts {
     mode: string;            // "off" | "small" | "field"
@@ -210,30 +210,39 @@ export function groupPairs(n: number, value: (i: number) => number | null, src: 
     return out;
 }
 
-export function groupBalance(n: number, value: (i: number) => number | null, concept: (i: number) => string, costsPositive: boolean, o: GroupOpts): GroupOut {
+export function groupBalance(n: number, value: (i: number) => number | null, concept: (i: number) => string, costsPositive: boolean, o: GroupOpts,
+    group: ((i: number) => string) | null = null, groupOrder: string[] = []): GroupOut {
     const out: GroupOut = { groups: new Map(), expandedMembers: new Map(), from: new Map(), hidden: 0, fieldNote: "" };
     const sign = (i: number) => { let v = value(i); if (v === null || !isFinite(v) || v === 0) return 0; if (costsPositive) v = -v; return v > 0 ? 1 : -1; };
-    const inc = new Map<string, number>(), cost = new Map<string, number>();
+    // Con subtotales (Concept group) se agrupa dentro de cada grupo: «Other» nunca mezcla costes de dos subtotales.
+    const gnames: string[] = groupOrder.slice();
+    const gi = (i: number) => { if (!group) return -1; const g = group(i); let k = gnames.indexOf(g); if (k < 0) { k = gnames.length; gnames.push(g); } return k; };
+    const inc = new Map<number, Map<string, number>>(), cost = new Map<number, Map<string, number>>();
+    const bucket = (m: Map<number, Map<string, number>>, g: number) => { let b = m.get(g); if (!b) { b = new Map(); m.set(g, b); } return b; };
     for (let i = 0; i < n; i++) {
         const sg = sign(i);
-        if (sg) add(sg > 0 ? inc : cost, concept(i), Math.abs(value(i)));
+        if (!sg) continue;
+        const g = gi(i); // solo filas con importe: el mismo índice de grupo que el modelo
+        add(bucket(sg > 0 ? inc : cost, g), concept(i), Math.abs(value(i)));
     }
     const ri = new Map<string, string>(), rc = new Map<string, string>();
+    const rk = (g: number, nm: string) => g + SEP + nm;
     if (o.mode === "small") {
-        const side = (sums: Map<string, number>, id: string, kind: string, suffix: string, into: Map<string, string>) => {
+        const side = (sums: Map<string, number>, g: number, id: string, kind: "i" | "c", suffix: string, into: Map<string, string>) => {
             const small = smallSet(sums, o.pct, o.topN);
             if (!small.size) return;
             const gname = o.label + " (+" + small.size + ")" + suffix;
-            const members = Array.from(small).map(nm => "b" + SEP + kind + SEP + nm);
+            const members = Array.from(small).map(nm => balanceKey(kind, nm, g));
             if (o.expanded.has(id)) { out.expandedMembers.set(id, members); return; }
-            small.forEach(nm => into.set(nm, gname));
-            out.groups.set("b" + SEP + kind + SEP + gname, { id, members });
+            small.forEach(nm => into.set(rk(g, nm), gname));
+            out.groups.set(balanceKey(kind, gname, g), { id, members });
             out.hidden += small.size;
         };
-        side(inc, "binc", "i", "", ri);
-        side(cost, "bcost", "c", ZW, rc);
+        // El sufijo invisible separa «Other» de ingresos y de costes, y el de cada grupo (mismo texto visible).
+        inc.forEach((sums, g) => side(sums, g, "binc" + (g >= 0 ? g : ""), "i", ZW.repeat(2 * (g + 1)), ri));
+        cost.forEach((sums, g) => side(sums, g, "bcost" + (g >= 0 ? g : ""), "c", ZW.repeat(2 * (g + 1) + 1), rc));
     }
     if (o.mode === "field") out.fieldNote = "balance";
-    out.concept = i => { const nm = concept(i); const sg = sign(i); return (sg > 0 ? ri.get(nm) : sg < 0 ? rc.get(nm) : undefined) ?? nm; };
+    out.concept = i => { const nm = concept(i); const sg = sign(i); const k = rk(group ? gnames.indexOf(group(i)) : -1, nm); return (sg > 0 ? ri.get(k) : sg < 0 ? rc.get(k) : undefined) ?? nm; };
     return out;
 }

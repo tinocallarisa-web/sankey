@@ -37,7 +37,7 @@
       "kind": "Grouping",
       "displayName": "Concept group (Pro)",
       "displayNameKey": "Role_conceptGroup",
-      "description": "Subtotal each concept belongs to: revenue, gross margin, operating result.",
+      "description": "Statement section of each concept, in order (use Sort by column): revenue, cost of sales, operating expenses, taxes. Each section is a subtotal step.",
       "descriptionKey": "Role_conceptGroup_Desc"
     },
     {
@@ -980,6 +980,13 @@
         "lossLabel": {
           "displayName": "Loss label (empty = automatic)",
           "displayNameKey": "Prop_balance_lossLabel",
+          "type": {
+            "text": true
+          }
+        },
+        "subtotalLabels": {
+          "displayName": "Subtotal names, comma-separated (empty = automatic)",
+          "displayNameKey": "Prop_balance_subtotalLabels",
           "type": {
             "text": true
           }

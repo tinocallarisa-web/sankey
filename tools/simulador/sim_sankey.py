@@ -69,6 +69,7 @@ BALP = pd.read_excel(XL, sheet_name="Balance pérdida")
 def d_pairs(**kw): return dv(PARES, [("Origen", "source"), ("Destino", "target")], "Valor", **kw)
 def d_stages(**kw): return dv(ETAPAS, [("Canal", "stages"), ("Región", "stages"), ("Familia", "stages")], "Valor", **kw)
 def d_bal(df=BAL, **kw): return dv(df, [("Concepto", "concept")], "Importe", **kw)
+def d_sub(df=BAL, **kw): return dv(df, [("Concepto", "concept"), ("Grupo", "conceptGroup")], "Importe", **kw)
 
 
 async def page(browser, W, H, opts):
@@ -496,6 +497,41 @@ async def run(b):
     else:
         nt, c6 = await scene(b, "cmp_free_lectura", with_cmp(d_stages(), lambda v: v / 1.1), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(CMP))
         check("free lectura: sin marca ni cambio, y nota", c6["ghosts"] == 0 and not any("+10" in t for t in c6["flow"]) and "comparison" in nt, nt)
+
+    # Subtotales (Pro): Concept group en orden → Ingresos → After Coste de ventas → … → Result; pérdida → balance simple y aviso.
+    SUB = """() => ({ nodes: Array.from(document.querySelectorAll('.tcsk-label text')).map(t => t.textContent),
+        heads: Array.from(document.querySelectorAll('.tcsk-head, .tcsk-header text')).map(t => t.textContent) })"""
+    if MODE == "pro":
+        n, r = await scene(b, "sub_balance", d_sub(), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
+        J = " | ".join(r["nodes"])
+        print("    subtotales:", J[:400])
+        check("subtotales: cascada Ingresos → After Coste de ventas → After Gastos de explotación → After Resultado financiero → Result",
+              all(x in J for x in ["Ingresos", "After Coste de ventas", "After Gastos de explotación", "After Resultado financiero", "Result"]) and "Total income" not in J, J[:300])
+        check("subtotales: valores 11.5K, 5.90K, 1.20K, 1.02K, 780", all(x in J for x in ["11.5K", "5.90K", "1.20K", "1.02K", "780"]), J[:300])
+        check("subtotales: % sobre los ingresos (margen 10 %, resultado 7 %, Personal 20 %)", all(x in J for x in ["1.20K · 10%", "780 · 7%", "2.30K · 20%"]), J[:300])
+        async def tip_sub(pg):
+            await pg.hover("g.tcsk-node[aria-label^='After Gastos']")
+            await pg.wait_for_timeout(100)
+            return await pg.evaluate("() => JSON.stringify((window.__tips || []).slice(-1))")
+        _, tps = await scene(b, "sub_tooltip", d_sub(), 1200, 700, lic, view=1, extra=tip_sub)
+        check("subtotales: tooltip con la fórmula del paso y % de Ingresos", "After Coste de ventas 5,900 − Gastos de explotación costs 4,700" in (tps or "") and "% of Ingresos" in (tps or ""), (tps or "")[:400])
+        check("subtotales: sin «Not used yet» ni aviso de pérdida", "Not used yet" not in n and "Subtotals not drawn" not in n, n)
+        _, r2 = await scene(b, "sub_nombres", d_sub(objects={"balance": {"subtotalLabels": "Gross margin, EBIT,EBT"}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
+        J2 = " | ".join(r2["nodes"])
+        check("subtotales: Subtotal names del autor", all(x in J2 for x in ["Gross margin", "EBIT", "EBT"]) and "After" not in J2, J2[:300])
+        n3, r3 = await scene(b, "sub_perdida", d_sub(BALP), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
+        check("subtotales con pérdida: balance simple con Loss y aviso con el grupo", "Subtotals not drawn" in n3 and any(x == "Loss" or x.startswith("Loss") for x in r3["nodes"]), n3 + " | " + " | ".join(r3["nodes"])[:200])
+        _, r4 = await scene(b, "sub_comparacion", with_cmp(d_sub(), lambda v: v * 0.9), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
+        check("subtotales + comparison: subtotales con +11 %", sum(1 for t in r4["nodes"] if re.search(r"\+11\s?%", t)) >= 3, " | ".join(r4["nodes"])[:300])
+        n5, r5 = await scene(b, "sub_grupos", d_sub(objects={"clustering": {"mode": "small", "threshold": 15}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
+        J5 = " | ".join(r5["nodes"])
+        check("subtotales + agrupar: «Other» dentro de cada grupo, cascada intacta", "Other (+" in J5 and "After Gastos de explotación" in J5 and "Nodes grouped:" in n5, J5[:300] + " · " + n5)
+        await scene(b, "sub_tamano_informe", d_sub(), 600, 350, lic, view=1)
+        await scene(b, "sub_pequeno", d_sub(), 300, 200, lic, view=1)
+    else:
+        nt, r6 = await scene(b, "sub_free_lectura", d_sub(), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(SUB))
+        J6 = " | ".join(r6["nodes"])
+        check("free lectura: balance simple sin subtotales, y nota", "After" not in J6 and "subtotals" in nt, J6[:200] + " · " + nt)
 
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":

@@ -97,7 +97,7 @@ interface Settings {
     flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number;
     labels: boolean; labelContent: string; flowLabels: boolean; flowContent: string; headers: boolean;
     labelFontFamily: string; labelFontSize: number; labelBold: boolean; labelColor: string; labelUnits: string; nameBold: boolean; headerBold: boolean;
-    costsAs: string; totalLabel: string; resultLabel: string; lossLabel: string;
+    costsAs: string; totalLabel: string; resultLabel: string; lossLabel: string; subtotalLabels: string;
     incomeColor: string; costColor: string; profitColor: string; lossColor: string;
     statusShow: boolean; statusEquation: boolean;
     smCols: number; smGap: number; smScale: string; smTitleFontFamily: string; smTitleSize: number; smTitleColor: string; smTitleBold: boolean;
@@ -119,7 +119,7 @@ const DEFAULTS: Settings = {
     labels: true, labelContent: "all", flowLabels: true, flowContent: "value", headers: true,
     labelFontFamily: FONT_STACK, labelFontSize: TEXT_DEFAULTS.dataLabel, labelBold: false, labelColor: "", labelUnits: "auto", nameBold: true, headerBold: true,
     // IBCS: ingresos neutros, costes en rojo, resultado en verde (o rojo si es pérdida).
-    costsAs: "negative", totalLabel: "", resultLabel: "", lossLabel: "",
+    costsAs: "negative", totalLabel: "", resultLabel: "", lossLabel: "", subtotalLabels: "",
     incomeColor: "#6B7785", costColor: "#C4314B", profitColor: "#1E8C4E", lossColor: "#C4314B",
     statusShow: true, statusEquation: true,
     // Escala común por defecto (SPEC §7): el mismo grosor es el mismo valor en todos los paneles.
@@ -143,7 +143,7 @@ const PROPS: Record<keyof Settings, [string, string]> = {
     labels: ["labels", "show"], labelContent: ["labels", "content"], flowLabels: ["labels", "flowLabels"], flowContent: ["labels", "flowContent"],
     headers: ["labels", "headers"], labelFontFamily: ["labels", "fontFamily"], labelFontSize: ["labels", "fontSize"], labelBold: ["labels", "bold"],
     labelColor: ["labels", "color"], labelUnits: ["labels", "units"], nameBold: ["labels", "nameBold"], headerBold: ["labels", "headerBold"],
-    costsAs: ["balance", "costsAs"], totalLabel: ["balance", "totalLabel"], resultLabel: ["balance", "resultLabel"], lossLabel: ["balance", "lossLabel"],
+    costsAs: ["balance", "costsAs"], totalLabel: ["balance", "totalLabel"], resultLabel: ["balance", "resultLabel"], lossLabel: ["balance", "lossLabel"], subtotalLabels: ["balance", "subtotalLabels"],
     incomeColor: ["balance", "incomeColor"], costColor: ["balance", "costColor"], profitColor: ["balance", "profitColor"], lossColor: ["balance", "lossColor"],
     statusShow: ["status", "show"], statusEquation: ["status", "equation"],
     smCols: ["smallMultiples", "columns"], smGap: ["smallMultiples", "gap"], smScale: ["smallMultiples", "scale"],
@@ -533,6 +533,7 @@ export class Visual implements IVisual {
         if (PRO_STYLES.indexOf(this.s.template) >= 0) out.push({ id: "style", label: this.t("Feat_style", "style templates") });
         if (this.s.groupMode === "field" && this.roleBound("nodeGroup")) out.push({ id: "nodeGroup", label: this.t("Feat_nodeGroup", "group nodes by field") });
         if (this.roleBound("panel")) out.push({ id: "panel", label: this.t("Feat_panel", "small multiples") });
+        if (this.roleBound("conceptGroup") && this.roleBound("concept")) out.push({ id: "conceptGroup", label: this.t("Feat_conceptGroup", "income statement subtotals") });
         if (this.roleBound("comparison")) out.push({ id: "comparison", label: this.t("Feat_comparison", "budget or prior period comparison") });
         return out;
     }
@@ -699,6 +700,16 @@ export class Visual implements IVisual {
         const tgtF = tgtCol ? ((i: number) => lab(tgtCol, i)) : undefined;
         const stageF = stageCols.length ? ((c: number, i: number) => { const v = stageCols[c].values[i]; return v === null || v === undefined || v === "" ? null : lab(stageCols[c], i); }) : undefined;
         const conceptF = conceptCol ? ((i: number) => lab(conceptCol, i)) : undefined;
+        // Subtotales (Pro): Concept group en el orden del modelo (Sort by column manda). Sin Pro activo, balance simple.
+        const cgCol = this.mode === "balance" && this.proActive ? byRole("conceptGroup")[0] : undefined;
+        const cgF = cgCol ? ((i: number) => { const v = cgCol.values[i]; return v === null || v === undefined || v === "" ? blank : lab(cgCol, i); }) : null;
+        const cgOrder: string[] = [];
+        if (cgF) for (let i = 0; i < n; i++) {
+            const v = valueOf(i);
+            if (v === null || !isFinite(v) || v === 0) continue;
+            const g = cgF(i);
+            if (cgOrder.indexOf(g) < 0) cgOrder.push(g);
+        }
         // Agrupar pequeños y plegar ramas (NET07/08): cambian los nombres antes del modelo; el volumen se conserva.
         if (s.groupRemember && s.groupState !== this.stateSeen) {
             this.stateSeen = s.groupState;
@@ -717,7 +728,7 @@ export class Visual implements IVisual {
         const build = (val: (i: number) => number | null, hl: ((i: number) => number | null) | null): { grp: GroupOut; model: Model } => {
         const grp = this.mode === "stages" ? groupStages(n, stageCols.length, val, stageF, gOpts)
             : this.mode === "pairs" ? groupPairs(n, val, srcF, tgtF, gOpts)
-            : groupBalance(n, val, conceptF, s.costsAs === "positive", gOpts);
+            : groupBalance(n, val, conceptF, s.costsAs === "positive", gOpts, cgF, cgOrder);
         const model = buildModel({
             mode: this.mode, n,
             value: val,
@@ -729,6 +740,9 @@ export class Visual implements IVisual {
             stageCount: stageCols.length, blankStage: s.blankStage, blankLabel: blank,
             concept: grp.concept ?? conceptF,
             costsPositive: s.costsAs === "positive",
+            group: cgF ?? undefined, groupOrder: cgOrder, totalOwn: String(s.totalLabel || "").trim(),
+            subLabels: String(s.subtotalLabels || "").split(","),
+            afterLabel: g => this.t("UI_After", "After") + " " + g,
             labels: {
                 total: String(s.totalLabel || "").trim() || this.t("UI_TotalIncome", "Total income"),
                 totalLoss: String(s.totalLabel || "").trim() || this.t("UI_Total", "Total"),
@@ -754,6 +768,13 @@ export class Visual implements IVisual {
         this.grp = grp;
         this.model = model;
         if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
+        else if (this.mode === "balance" && model.cascade && !model.cascade.fallback) {
+            // Subtotales: cada columna de costes lleva el nombre de su grupo; la de los ingresos, el del primero.
+            const cs = model.cascade, off = cs.first ? 1 : 0;
+            this.colNames = new Array(model.ncol).fill("");
+            this.colNames[0] = cs.groups[0];
+            for (let j = cs.first ? 0 : 1; j < cs.groups.length; j++) this.colNames[j + 1 + off] = cs.groups[j];
+        }
         else if (this.mode === "balance") {
             // Con pérdida no hay Result a la derecha y Loss entra por la izquierda (prueba Desktop 07-12).
             const loss = !!model.balance?.loss;
@@ -847,7 +868,7 @@ export class Visual implements IVisual {
             switch (nd.kind) {
                 case "income": case "total": return s.incomeColor;
                 case "cost": return s.costColor;
-                case "result": return s.profitColor;
+                case "result": case "subtotal": return s.profitColor;
                 case "loss": return s.lossColor;
             }
             return null;
@@ -904,7 +925,7 @@ export class Visual implements IVisual {
                 const sn = model.byKey.get(l.s), tn = model.byKey.get(l.t);
                 if (by === "neutral") c = neutral;
                 else if (by === "target") c = this.colors.get(tn.key);
-                else if (by === "auto" && this.mode === "balance") c = tn.kind === "total" ? this.colors.get(sn.key) : this.colors.get(tn.key);
+                else if (by === "auto" && this.mode === "balance") c = tn.kind === "total" || sn.kind === "income" ? this.colors.get(sn.key) : this.colors.get(tn.key);
                 else c = this.colors.get(sn.key);
                 if (bandBy) {
                     const acc = new Map<string, number>();
@@ -1129,10 +1150,21 @@ export class Visual implements IVisual {
         return tot;
     }
 
+    /**
+     * Denominador del % de un nodo: el total de su columna; con subtotales, los ingresos del primer grupo (margen bruto
+     * 51 %, resultado 6,8 %), que es como se lee una cuenta de resultados. La primera columna sigue siendo su reparto.
+     */
+    private shareDen(m: Model, nd: MNode, colTot: number[]): number {
+        const cs = m.cascade;
+        if (cs && !cs.fallback && nd.col > 0 && cs.base > 0) return cs.base;
+        return colTot[nd.col];
+    }
+
     private nodeLines(nd: MNode, colTot: number[], content: string, m: Model = this.model): [string, string] {
         const fmt = this.nodeFmt.get(nd.key);
         const v = this.fmtShort(nd.size, fmt);
-        const share = colTot[nd.col] > 0 ? nd.size / colTot[nd.col] : 0;
+        const den = this.shareDen(m, nd, colTot);
+        const share = den > 0 ? nd.size / den : 0;
         if (content === "name") return [nd.name, ""];
         const tag = this.cmpTag(nd.size, nd.cmp, fmt);
         const vt = tag ? v + " · " + tag : v;
@@ -1760,6 +1792,8 @@ export class Visual implements IVisual {
             msgs.push(this.t("UI_Income", "Income") + " " + f(b.income) + " − " + this.t("UI_Costs", "Costs") + " " + f(b.costs) + " = " +
                 (b.loss ? this.t("UI_Loss", "Loss") + " " + f(-b.result) : this.t("UI_Result", "Result") + " " + f(b.result)));
         }
+        if (m.cascade?.fallback)
+            msgs.push(this.t("UI_SubFallback", "Subtotals not drawn, costs exceed the running total at:") + " " + m.cascade.fallback);
         if (this.cmpName && this.cmpLost.n > 0)
             msgs.push(this.t("UI_CmpOnly", "Only in the comparison, not drawn:") + " " + this.cmpLost.n + " (" + f(this.cmpLost.sum) + ")");
         if (this.grp?.hidden) msgs.push(this.t("UI_Grouped", "Nodes grouped:") + " " + this.grp.hidden);
@@ -1772,11 +1806,8 @@ export class Visual implements IVisual {
         const wanted = this.attemptedPro();
         if (!this.proActive && wanted.length && !this.isEditing())
             msgs.push(this.t("UI_ReadingFree", "Pro features not applied in reading view:") + " " + wanted.map(w => w.label).join(", "));
-        if (this.isEditing() && !this.formatMode) {
-            const later = [["conceptGroup", "Role_conceptGroup", "Concept group (Pro)"]]
-                .filter(([r]) => this.roleBound(r)).map(([, k, fb]) => this.t(k, fb));
-            if (later.length) msgs.push(this.t("UI_NotYet", "Not used yet in this version:") + " " + later.join(", "));
-        }
+        if (this.isEditing() && !this.formatMode && this.roleBound("conceptGroup") && this.mode !== "balance")
+            msgs.push(this.t("UI_CgNoBal", "Concept group is used with Concept only"));
         return msgs;
     }
 
@@ -1865,10 +1896,12 @@ export class Visual implements IVisual {
         const nd = it?.node;
         if (!nd) return "";
         const colName = this.colNames[this.mode === "pairs" ? (nd.col === 0 ? 0 : 1) : nd.col] || "";
-        const tot = this.colTotals(this.modelOf(nd.key))[nd.col];
+        const lm = this.modelOf(nd.key);
+        const tot = this.shareDen(lm, nd, this.colTotals(lm));
+        const ofName = lm.cascade && !lm.cascade.fallback && nd.col > 0 ? lm.cascade.baseName : colName;
         const pn = this.panelOf(nd.key);
         const share = tot > 0 ? this.pct(nd.size / tot) : "";
-        return (pn ? pn.name + ": " : "") + (colName ? colName + " → " : "") + nd.name + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (share ? ", " + share + (colName ? " " + this.t("UI_Of", "of") + " " + colName : "") : "");
+        return (pn ? pn.name + ": " : "") + (colName ? colName + " → " : "") + nd.name + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (share ? ", " + share + (ofName ? " " + this.t("UI_Of", "of") + " " + ofName : "") : "");
     }
 
     /** Teclado: una parada de Tab; ↑/↓ nodos en la etapa, ←/→ entre etapas; Enter selecciona, Ctrl+Enter suma, Shift+F10 menú. */
@@ -2014,9 +2047,10 @@ export class Visual implements IVisual {
             const colName = this.mode === "pairs" ? "" : this.colNames[nd.col];
             items.push({ displayName: colName || this.t("UI_Node", "Node"), value: nd.name, color: this.colors.get(nd.key) } as any);
             items.push({ displayName: this.measureName, value: f(nd.size) });
-            const tot = this.colTotals(m)[nd.col];
-            if (tot > 0) items.push({ displayName: this.t("UI_ShareStage", "% of stage"), value: this.pct(nd.size / tot, 1) });
-            if (nd.inV > 0 && nd.outV > 0) {
+            const tot = this.shareDen(m, nd, this.colTotals(m));
+            const onBase = !!m.cascade && !m.cascade.fallback && nd.col > 0;
+            if (tot > 0) items.push({ displayName: onBase ? "% " + this.t("UI_Of", "of") + " " + m.cascade.baseName : this.t("UI_ShareStage", "% of stage"), value: this.pct(nd.size / tot, 1) });
+            if (nd.inV > 0 && nd.outV > 0 && !nd.sub) {
                 items.push({ displayName: this.t("UI_Inflow", "Inflow"), value: f(nd.inV) });
                 items.push({ displayName: this.t("UI_Outflow", "Outflow"), value: f(nd.outV) });
                 if (nd.inV - nd.outV > 1e-9 * nd.inV) items.push({ displayName: this.t("UI_NoOutflow", "No outflow"), value: f(nd.inV - nd.outV) });
@@ -2027,7 +2061,14 @@ export class Visual implements IVisual {
             // A→A cuenta una vez (fallo #65 del de Microsoft).
             const self = m.links.find(l => l.self && l.s === nd.key);
             if (self) items.push({ displayName: this.t("UI_Loop", "Loop (counted once)"), value: f(self.value) });
-            if (nd.kind === "result" && m.balance) {
+            if (nd.sub) {
+                const u = nd.sub, g = (v: number) => this.fmtFull(v, this.valueFormat);
+                const parts: string[] = [];
+                if (u.prev) parts.push(u.prev + " " + g(u.prevV));
+                if (u.costs > 0) parts.push("− " + u.group + " " + this.t("UI_CostsLc", "costs") + " " + g(u.costs));
+                if (u.income > 0) parts.push((parts.length ? "+ " : "") + u.group + " " + this.t("UI_IncomeLc", "income") + " " + g(u.income));
+                if (parts.length > 1) items.push({ displayName: this.t("UI_Formula", "Formula"), value: parts.join(" ") });
+            } else if (nd.kind === "result" && m.balance) {
                 const b = m.balance, g = (v: number) => this.fmtFull(v, this.valueFormat);
                 items.push({ displayName: this.t("UI_Formula", "Formula"), value: this.t("UI_Income", "Income") + " " + g(b.income) + " − " + this.t("UI_Costs", "Costs") + " " + g(b.costs) });
             }
@@ -2773,6 +2814,7 @@ export class Visual implements IVisual {
                 txt("balance", "totalLabel", "Total label (empty = automatic)", s.totalLabel),
                 txt("balance", "resultLabel", "Result label (empty = automatic)", s.resultLabel),
                 txt("balance", "lossLabel", "Loss label (empty = automatic)", s.lossLabel),
+                txt("balance", "subtotalLabels", "Subtotal names, comma-separated (empty = automatic)", s.subtotalLabels),
                 col("balance", "incomeColor", "Income color", s.incomeColor),
                 col("balance", "costColor", "Cost color", s.costColor),
                 col("balance", "profitColor", "Profit color", s.profitColor),

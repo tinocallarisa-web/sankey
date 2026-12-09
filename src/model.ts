@@ -17,7 +17,10 @@
  */
 
 export type DataMode = "pairs" | "stages" | "balance";
-export type NodeKind = "node" | "income" | "cost" | "total" | "result" | "loss";
+export type NodeKind = "node" | "income" | "cost" | "total" | "subtotal" | "result" | "loss";
+
+/** Subtotales (Concept group, Pro): de dónde sale el valor de un subtotal, para el tooltip. */
+export interface SubInfo { group: string; prev: string; prevV: number; income: number; costs: number; value: number; }
 
 export interface MNode {
     key: string;
@@ -45,6 +48,9 @@ export interface MNode {
     first: number;
     /** Comparison (Pro): el mismo cálculo con la medida de comparación; null si no hay medida. */
     cmp?: number | null;
+    /** Subtotales: índice del Concept group del nodo (concepto o subtotal); -1 fuera de ese modo. */
+    grp?: number;
+    sub?: SubInfo;
 }
 
 export interface MLink {
@@ -66,6 +72,14 @@ export interface MLink {
 }
 
 export interface BalanceInfo { income: number; costs: number; result: number; loss: boolean; }
+
+/**
+ * Subtotales: grupos en orden y, si no se pudieron dibujar, el grupo donde los costes superan lo acumulado (el balance
+ * se dibuja entonces simple, que sí sabe enseñar una pérdida). names[j] = nombre del subtotal tras el grupo j.
+ */
+export interface Cascade { groups: string[]; names: string[]; values: number[]; fallback: string | null; first: boolean;
+    /** Base del %: los ingresos del primer grupo (cuenta de resultados en porcentaje sobre ventas) y su nombre. */
+    base: number; baseName: string; }
 
 export interface Stats {
     rows: number;
@@ -89,6 +103,7 @@ export interface Model {
     hasHl: boolean;
     stats: Stats;
     balance: BalanceInfo | null;
+    cascade: Cascade | null;
 }
 
 export interface ModelInput {
@@ -110,6 +125,21 @@ export interface ModelInput {
     concept?: (i: number) => string;
     costsPositive?: boolean;
     labels?: { total: string; totalLoss: string; result: string; loss: string };
+    /** Subtotales (Pro): Concept group de la fila; sin función, balance simple. */
+    group?: (i: number) => string;
+    /** Orden de los grupos de todas las filas: en small multiples cada panel usa los mismos índices y columnas. */
+    groupOrder?: string[];
+    /** Total label escrito por el autor; vacío = el nombre del primer grupo. */
+    totalOwn?: string;
+    /** Nombres de los subtotales intermedios puestos por el autor (en orden; vacío = automático). */
+    subLabels?: string[];
+    /** Nombre automático del subtotal tras un grupo. */
+    afterLabel?: (group: string) => string;
+}
+
+/** Clave de un concepto del balance; con subtotales lleva el índice del grupo (el mismo nombre en dos grupos son dos nodos). */
+export function balanceKey(kind: "i" | "c", name: string, gi = -1): string {
+    return "b" + SEP + kind + (gi >= 0 ? String(gi) : "") + SEP + name;
 }
 
 export const SEP = "\u0001";
@@ -125,6 +155,7 @@ export function buildModel(inp: ModelInput): Model {
     const links = new Map<string, MLink>();
     const hasHl = !!inp.highlight;
     let balance: BalanceInfo | null = null;
+    let cascade: Cascade | null = null;
 
     const node = (key: string, name: string, col: number, kind: NodeKind, i: number, stage = -1): MNode => {
         let nd = byKey.get(key);
@@ -186,18 +217,24 @@ export function buildModel(inp: ModelInput): Model {
         }
     } else {
         // Balance: positivos a la izquierda, negativos a la derecha, por su signo (o al revés con «Costs stored as: Positive»).
-        const pos = new Map<string, { v: number; h: number; rows: number[]; first: number }>();
-        const neg = new Map<string, { v: number; h: number; rows: number[]; first: number }>();
+        // Con Concept group (Pro), cada concepto vive en su grupo y el grupo decide en qué subtotal entra o sale.
+        type Agg = { v: number; h: number; rows: number[]; first: number; nm: string; g: number };
+        const pos = new Map<string, Agg>();
+        const neg = new Map<string, Agg>();
         const order: string[] = [];
+        const groups: string[] = inp.group && inp.groupOrder ? inp.groupOrder.slice() : [];
         for (let i = 0; i < inp.n; i++) {
             let v = inp.value(i);
             if (v === null || !isFinite(v) || v === 0) { stats.zeros++; continue; }
             if (inp.costsPositive) v = -v;
             const nm = inp.concept(i);
-            if (order.indexOf(nm) < 0) order.push(nm);
+            let g = -1;
+            if (inp.group) { const gn = inp.group(i); g = groups.indexOf(gn); if (g < 0) { g = groups.length; groups.push(gn); } }
+            const ck = (g >= 0 ? g + SEP : "") + nm;
+            if (order.indexOf(ck) < 0) order.push(ck);
             const m = v > 0 ? pos : neg;
-            let e = m.get(nm);
-            if (!e) { e = { v: 0, h: 0, rows: [], first: i }; m.set(nm, e); }
+            let e = m.get(ck);
+            if (!e) { e = { v: 0, h: 0, rows: [], first: i, nm, g }; m.set(ck, e); }
             e.v += Math.abs(v);
             const h = inp.highlight ? inp.highlight(i) : null;
             if (h !== null && isFinite(h)) e.h += Math.min(Math.abs(inp.costsPositive ? -h : h), Math.abs(v));
@@ -206,40 +243,130 @@ export function buildModel(inp: ModelInput): Model {
         let I = 0, C = 0;
         pos.forEach(e => { I += e.v; });
         neg.forEach(e => { C += e.v; });
-        for (const nm of order) {
-            const p = pos.get(nm), q = neg.get(nm);
-            if (p && q) stats.bothSign.push({ name: nm, pos: p.v, neg: -q.v });
+        for (const ck of order) {
+            const p = pos.get(ck), q = neg.get(ck);
+            if (p && q) stats.bothSign.push({ name: p.nm, pos: p.v, neg: -q.v });
         }
         const L = inp.labels;
         const loss = C > I;
-        if (I > 0 || C > 0) {
-            const total = node("b" + SEP + "total", loss ? L.totalLoss : L.total, 1, "total", 0);
-            for (const nm of order) {
-                const e = pos.get(nm);
-                if (!e) continue;
-                const nd = node("b" + SEP + "i" + SEP + nm, nm, 0, "income", e.first);
-                nd.rows = e.rows.slice();
-                const l = link(nd, total, e.v, e.h, -1);
-                l.rows = e.rows.slice();
+        const concept = (e: Agg, kind: "i" | "c", col: number): MNode => {
+            const nd = node(balanceKey(kind, e.nm, e.g), e.nm, col, kind === "i" ? "income" : "cost", e.first);
+            nd.rows = e.rows.slice();
+            nd.grp = e.g;
+            return nd;
+        };
+        // Subtotales: S_j = S_(j-1) + ingresos_j − costes_j. Los costes del grupo j salen del subtotal anterior; sus ingresos
+        // entran en el suyo. Si en algún paso los costes superan lo acumulado, una cinta tendría que ser negativa: no se
+        // inventa nada, se dibuja el balance simple y se dice dónde.
+        if (inp.group && groups.length && (I > 0 || C > 0)) {
+            const k = groups.length;
+            const P = new Array(k).fill(0), Cg = new Array(k).fill(0);
+            pos.forEach(e => { P[e.g] += e.v; });
+            neg.forEach(e => { Cg[e.g] += e.v; });
+            const eps = 1e-9 * Math.max(I, C);
+            let fallback: string | null = null;
+            // Con costes en el primer grupo hay un nodo previo con todos sus ingresos («Total income»).
+            const first = Cg[0] > 0;
+            let run = first ? P[0] : 0;
+            const S: number[] = [];
+            for (let j = 0; j < k; j++) {
+                if (j > 0 || first) {
+                    if (Cg[j] - run > eps) { fallback = groups[j]; break; }
+                    run -= Cg[j];
+                }
+                if (j > 0 || !first) run += P[j];
+                S.push(run);
             }
-            if (loss) {
-                const ln = node("b" + SEP + "loss", L.loss, 0, "loss", Number.MAX_SAFE_INTEGER);
-                link(ln, total, C - I, 0, -1);
-            } else if (I - C > 0) {
-                const rn = node("b" + SEP + "result", L.result, 2, "result", -1);
-                link(total, rn, I - C, 0, -1);
+            const names: string[] = [];
+            for (let j = 0; j < k; j++) {
+                const own = (inp.subLabels || [])[first ? j : j - 1];
+                names.push(j === k - 1 ? L.result : !first && j === 0 ? (inp.totalOwn || groups[0])
+                    : own && own.trim() ? own.trim() : inp.afterLabel ? inp.afterLabel(groups[j]) : groups[j]);
             }
-            for (const nm of order) {
-                const e = neg.get(nm);
-                if (!e) continue;
-                const nd = node("b" + SEP + "c" + SEP + nm, nm, 2, "cost", e.first);
-                nd.rows = e.rows.slice();
-                const l = link(total, nd, e.v, e.h, -1);
-                l.rows = e.rows.slice();
+            cascade = { groups, names, values: S, fallback, first, base: P[0], baseName: first ? L.total : names[0] };
+            if (!fallback) {
+                const off = first ? 1 : 0;
+                const colT = (j: number) => j + 1 + off;
+                const T: MNode[] = [];
+                const tOf = (j: number): MNode => {
+                    if (!T[j]) {
+                        const kind: NodeKind = j === k - 1 ? "result" : !first && j === 0 ? "total" : "subtotal";
+                        T[j] = node("b" + SEP + "s" + j, names[j], colT(j), kind, -1);
+                        T[j].grp = j;
+                    }
+                    return T[j];
+                };
+                let G: MNode | null = null;
+                if (first) { G = node("b" + SEP + "total", L.total, 1, "total", 0); G.grp = 0; }
+                const prevOf = (j: number): MNode => (j === 0 ? G : tOf(j - 1));
+                for (const ck of order) {
+                    const e = pos.get(ck);
+                    if (!e) continue;
+                    const into = e.g === 0 && first ? G : tOf(e.g);
+                    const nd = concept(e, "i", into.col - 1);
+                    const l = link(nd, into, e.v, e.h, -1);
+                    l.rows = e.rows.slice();
+                }
+                for (let j = 0; j < k; j++) {
+                    if (j === 0 && !first) continue;
+                    const carry = (j === 0 ? P[0] : S[j - 1]) - Cg[j];
+                    if (carry > eps) link(prevOf(j), tOf(j), carry, 0, -1);
+                }
+                for (const ck of order) {
+                    const e = neg.get(ck);
+                    if (!e) continue;
+                    const from = prevOf(e.g);
+                    const nd = concept(e, "c", colT(e.g));
+                    const l = link(from, nd, e.v, e.h, -1);
+                    l.rows = e.rows.slice();
+                }
+                for (let j = 0; j < k; j++) {
+                    const t = T[j];
+                    if (!t) continue;
+                    t.rows = [];
+                    const pv = j === 0 ? (first ? P[0] : 0) : S[j - 1];
+                    const pn = j === 0 ? (first ? G.name : "") : names[j - 1];
+                    t.sub = { group: groups[j], prev: pn, prevV: pv, income: j === 0 && first ? 0 : P[j], costs: j === 0 && !first ? 0 : Cg[j], value: S[j] };
+                }
+                if (G) G.rows = [];
+                balance = { income: I, costs: C, result: I - C, loss: false };
             }
-            total.rows = [];
         }
-        balance = { income: I, costs: C, result: I - C, loss };
+        if (!balance) {
+            // Balance simple (o subtotales imposibles): el mismo concepto en dos grupos vuelve a ser un solo nodo.
+            const merge = (m: Map<string, Agg>) => {
+                const out = new Map<string, Agg>();
+                for (const ck of order) {
+                    const e = m.get(ck);
+                    if (!e) continue;
+                    const cur = out.get(e.nm);
+                    if (!cur) out.set(e.nm, { ...e, rows: e.rows.slice(), g: -1 });
+                    else { cur.v += e.v; cur.h += e.h; cur.rows.push(...e.rows); cur.first = Math.min(cur.first, e.first); }
+                }
+                return out;
+            };
+            const mp = merge(pos), mn = merge(neg);
+            if (I > 0 || C > 0) {
+                const total = node("b" + SEP + "total", loss ? L.totalLoss : L.total, 1, "total", 0);
+                for (const e of Array.from(mp.values())) {
+                    const l = link(concept(e, "i", 0), total, e.v, e.h, -1);
+                    l.rows = e.rows.slice();
+                }
+                if (loss) {
+                    const ln = node("b" + SEP + "loss", L.loss, 0, "loss", Number.MAX_SAFE_INTEGER);
+                    link(ln, total, C - I, 0, -1);
+                } else if (I - C > 0) {
+                    const rn = node("b" + SEP + "result", L.result, 2, "result", -1);
+                    link(total, rn, I - C, 0, -1);
+                }
+                for (const e of Array.from(mn.values())) {
+                    const l = link(total, concept(e, "c", 2), e.v, e.h, -1);
+                    l.rows = e.rows.slice();
+                }
+                total.rows = [];
+            }
+            balance = { income: I, costs: C, result: I - C, loss };
+        }
     }
 
     const nodes = Array.from(byKey.values());
@@ -250,7 +377,7 @@ export function buildModel(inp: ModelInput): Model {
         const a = nd.inV, b = nd.outV;
         if (inp.mode !== "balance" && a > 0 && b > 0 && Math.abs(a - b) > 1e-9 * Math.max(a, b)) stats.imbalanced++;
     }
-    return { mode: inp.mode, nodes, byKey, links: Array.from(links.values()), ncol, hasHl, stats, balance };
+    return { mode: inp.mode, nodes, byKey, links: Array.from(links.values()), ncol, hasHl, stats, balance, cascade };
 }
 
 /**
@@ -345,6 +472,36 @@ export function attachComparison(m: Model, cmpOf: (i: number) => number | null, 
         let I = 0, C = 0;
         for (const nd of m.nodes) {
             if (nd.kind === "income" || nd.kind === "cost") { nd.cmp = sumRows(nd.rows); if (nd.kind === "income") I += nd.cmp; else C += nd.cmp; }
+        }
+        const cs = m.cascade;
+        if (cs && !cs.fallback) {
+            // Subtotales: la misma cascada con la comparación. Un paso que en la comparación quedaría negativo se queda en 0.
+            const k = cs.groups.length;
+            const P = new Array(k).fill(0), Cg = new Array(k).fill(0);
+            for (const nd of m.nodes) {
+                if (nd.kind === "income") P[nd.grp] += nd.cmp;
+                else if (nd.kind === "cost") Cg[nd.grp] += nd.cmp;
+            }
+            const S: number[] = [];
+            let run = cs.first ? P[0] : 0;
+            for (let j = 0; j < k; j++) {
+                if (j > 0 || cs.first) run -= Cg[j];
+                if (j > 0 || !cs.first) run += P[j];
+                S.push(run);
+            }
+            const tKey = (j: number) => "b" + SEP + "s" + j;
+            for (const nd of m.nodes) {
+                if (nd.kind === "total" && cs.first) nd.cmp = P[0];
+                else if (nd.kind === "total" || nd.kind === "subtotal" || nd.kind === "result") nd.cmp = Math.max(0, S[nd.grp]);
+            }
+            for (const l of m.links) {
+                const s = m.byKey.get(l.s), t = m.byKey.get(l.t);
+                if (s.kind !== "income" && t.kind !== "cost" && t.key === tKey(t.grp)) {
+                    const j = t.grp;
+                    l.cmp = Math.max(0, (j === 0 ? P[0] : S[j - 1]) - Cg[j]);
+                }
+            }
+            return;
         }
         for (const nd of m.nodes) {
             if (nd.kind === "total") nd.cmp = Math.max(I, C);
