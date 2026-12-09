@@ -655,6 +655,24 @@
               }
             ]
           }
+        },
+        "bundle": {
+          "displayName": "Flow bundling",
+          "displayNameKey": "Prop_flows_bundle",
+          "type": {
+            "enumeration": [
+              {
+                "value": "off",
+                "displayName": "Off",
+                "displayNameKey": "Enum_bu_off"
+              },
+              {
+                "value": "skipped",
+                "displayName": "Skipped stages",
+                "displayNameKey": "Enum_bu_skipped"
+              }
+            ]
+          }
         }
       }
     },

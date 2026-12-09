@@ -95,7 +95,7 @@ interface Settings {
     nodeOrder: string; blankStage: string; lockLayout: boolean; savedOrder: string;
     groupMode: string; groupPct: number; groupTopN: number; groupLabel: string; groupRemember: boolean; groupState: string;
     nodeFill: string; nodeWidth: number; nodeGap: number; nodeShape: string;
-    flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number;
+    flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number; flowBundle: string;
     labels: boolean; labelContent: string; flowLabels: boolean; flowContent: string; headers: boolean;
     labelFontFamily: string; labelFontSize: number; labelBold: boolean; labelColor: string; labelUnits: string; nameBold: boolean; headerBold: boolean;
     statusShow: boolean;
@@ -114,7 +114,7 @@ const DEFAULTS: Settings = {
     groupMode: "off", groupPct: 3, groupTopN: 0, groupLabel: "", groupRemember: false, groupState: "",
     nodeFill: "", nodeWidth: 0, nodeGap: 0, nodeShape: "bar",
     // Cintas al 38 % con el color del origen (SPEC §3: 35–40 %).
-    flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto", flowMinWidth: 0,
+    flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto", flowMinWidth: 0, flowBundle: "off",
     labels: true, labelContent: "all", flowLabels: true, flowContent: "value", headers: true,
     labelFontFamily: FONT_STACK, labelFontSize: TEXT_DEFAULTS.dataLabel, labelBold: false, labelColor: "", labelUnits: "auto", nameBold: true, headerBold: true,
     // IBCS: ingresos neutros, costes en rojo, resultado en verde (o rojo si es pérdida).
@@ -138,7 +138,7 @@ const PROPS: Record<keyof Settings, [string, string]> = {
     groupRemember: ["clustering", "remember"], groupState: ["clustering", "state"],
     nodeFill: ["nodes", "fill"], nodeWidth: ["nodes", "width"], nodeGap: ["nodes", "gap"], nodeShape: ["nodes", "shape"],
     flowColorBy: ["flows", "colorBy"], flowFill: ["flows", "fill"], flowOpacity: ["flows", "opacity"], flowCurv: ["flows", "curvature"],
-    arrows: ["flows", "arrows"], flowMinWidth: ["flows", "minWidth"],
+    arrows: ["flows", "arrows"], flowMinWidth: ["flows", "minWidth"], flowBundle: ["flows", "bundle"],
     labels: ["labels", "show"], labelContent: ["labels", "content"], flowLabels: ["labels", "flowLabels"], flowContent: ["labels", "flowContent"],
     headers: ["labels", "headers"], labelFontFamily: ["labels", "fontFamily"], labelFontSize: ["labels", "fontSize"], labelBold: ["labels", "bold"],
     labelColor: ["labels", "color"], labelUnits: ["labels", "units"], nameBold: ["labels", "nameBold"], headerBold: ["labels", "headerBold"],
@@ -1401,7 +1401,7 @@ export class Visual implements IVisual {
         const lay = layout(
             m.nodes.map(nd => ({ key: nd.key, col: nd.col, size: nd.size, first: nd.first, name: nd.name })),
             m.links.map(l => ({ key: l.key, s: l.s, t: l.t, value: l.value, back: l.back, self: l.self })),
-            area, { order: s.nodeOrder, nodeW, gap, lanePad: 4, saved: o.saved, k: o.k });
+            area, { order: s.nodeOrder, nodeW, gap, lanePad: 4, saved: o.saved, k: o.k, bundle: s.flowBundle });
         if (o.dry || !parent) return lay;
 
         // ── Cintas ──
@@ -2846,6 +2846,7 @@ export class Visual implements IVisual {
                 num("flows", "curvature", "Curvature %", s.flowCurv),
                 num("flows", "minWidth", "Minimum ribbon width (px, 0 = off)", s.flowMinWidth),
                 dd("flows", "arrows", "Directional arrows", s.arrows, [["auto", "Enum_ar_auto", "Auto (returns and loops)"], ["always", "Enum_ar_always", "Always"], ["off", "Enum_ar_off", "Off"]]),
+                dd("flows", "bundle", "Flow bundling", s.flowBundle, [["off", "Enum_bu_off", "Off"], ["skipped", "Enum_bu_skipped", "Skipped stages"]]),
             ]),
             card("comparison", "Comparison (Pro)", [
                 tog("comparison", "ghost", "Comparison mark on ribbons", s.cmpGhost),

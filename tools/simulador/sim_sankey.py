@@ -247,6 +247,14 @@ async def run(b):
     check("color por primera etapa: cintas en franjas", r["ribs"] > r["flows"], str(r))
     await scene(b, "etapas_color_ultima", d_stages(objects={"flows": {"colorBy": "last"}}), 1200, 700, lic)
 
+    # Flow bundling (NET05): las cintas que saltan columnas van juntas; render 1:1 y mismas cintas que sin haz.
+    async def ncint(pg): return await pg.evaluate("() => document.querySelectorAll('g.tcsk-flow').length")
+    _, c0 = await scene(b, "pares_sin_haz", d_pairs(), 1200, 700, lic, extra=ncint)
+    _, c1 = await scene(b, "pares_haz", d_pairs(objects={"flows": {"bundle": "skipped"}}), 1200, 700, lic, extra=ncint)
+    check("bundling en pares: mismas cintas con y sin haz", c0 == c1 and c1 > 0, f"{c0} / {c1}")
+    for W, H in SIZES:
+        await scene(b, f"etapas_haz_{W}x{H}", d_stages(objects={"flows": {"bundle": "skipped"}, "order": {"blankStage": "skip", "nodeOrder": "crossings"}}), W, H, lic)
+
     # ── Hito 1: agrupar pequeños y plegar ramas ──
     LABS = "() => Array.from(document.querySelectorAll('.tcsk-labels text')).map(t => t.textContent)"
     NOTE = "() => { const n = document.querySelector('.tcsk-note'); return n ? (n.getAttribute('aria-label') || n.textContent) : ''; }"

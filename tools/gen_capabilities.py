@@ -102,6 +102,8 @@ OBJECTS = [
         ("curvature", "Curvature %", "num"),
         ("arrows", "Directional arrows", E(("auto", "Enum_ar_auto", "Auto (returns and loops)"), ("always", "Enum_ar_always", "Always"),
                                            ("off", "Enum_ar_off", "Off"))),
+        # Flow bundling (NET05): los flujos que saltan columnas viajan juntos en un haz y se abren al llegar.
+        ("bundle", "Flow bundling", E(("off", "Enum_bu_off", "Off"), ("skipped", "Enum_bu_skipped", "Skipped stages"))),
     ]),
     # Comparison (Pro, SPEC §7): marca de la comparación al final de cada cinta y cambio en las etiquetas.
     ("comparison", "Comparison (Pro)", [

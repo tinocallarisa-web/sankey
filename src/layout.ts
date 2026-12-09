@@ -5,7 +5,10 @@
  * la queja nº 1 de los Sankey del marketplace. Aquí todo es determinista:
  *
  *  - Columnas por etapa (o profundidad). Una cinta que salta etapas pasa por nodos ficticios, uno por columna intermedia:
- *    ocupan su alto en esa columna (la cinta no pisa nodos) y son la base del futuro bundling (NET05) y de SANK02.
+ *    ocupan su alto en esa columna (la cinta no pisa nodos).
+ *  - Flow bundling (NET05, *Skipped stages*): los ficticios de una columna se juntan en un solo haz, sin huecos entre ellos y
+ *    en orden de procedencia (las cintas del haz van paralelas y no se cruzan dentro); al llegar a su destino se abren. El
+ *    volumen no cambia: cada cinta conserva valor × k; solo desaparecen los huecos entre ficticios.
  *  - Orden: Data model (primera fila), Name, Value o Minimize crossings (baricentro en barridos alternos, desempate estable
  *    por la posición anterior). En los órdenes fijos, los ficticios van al pie de su columna.
  *  - UNA sola escala k = min_columna((alto − huecos) / Σ valores), común a todas las columnas, sin +1 ni mínimos: el grosor
@@ -46,6 +49,8 @@ export interface LayoutOpts {
     lanePad: number;
     /** Escala fija (small multiples con escala común): nunca mayor que la que cabe en este área. */
     k?: number;
+    /** Flow bundling: "skipped" junta los ficticios de cada columna en un haz. */
+    bundle?: string;
 }
 
 export interface LayoutOut {
@@ -72,6 +77,8 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
     }
     // Cadenas de segmentos (con ficticios) por cinta hacia delante.
     const chains = new Map<string, string[]>();
+    // Vecinos de cada ficticio en su cadena (para ordenar el haz por procedencia).
+    const prevOf = new Map<string, string>(), nextOf = new Map<string, string>(), endOf = new Map<string, string>();
     const segs: Seg[] = [];
     let backTotal = 0;
     for (const l of linksIn) {
@@ -86,6 +93,7 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
         }
         chain.push(b.key);
         chains.set(l.key, chain);
+        for (let i = 1; i < chain.length - 1; i++) { prevOf.set(chain[i], chain[i - 1]); nextOf.set(chain[i], chain[i + 1]); endOf.set(chain[i], b.key); }
         for (let i = 1; i < chain.length; i++) segs.push({ a: chain[i - 1], b: chain[i], v: l.value, link: l.key });
     }
 
@@ -133,6 +141,31 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
         }
     }
 
+    // ── Flow bundling: un haz por columna, en el sitio medio de sus ficticios, ordenado por procedencia ──
+    const bundled = o.bundle === "skipped";
+    if (bundled) {
+        const rank = (key: string) => { const sl = slot.get(key); return sl.ord / Math.max(1, cols[sl.col].length - 1); };
+        for (let c = 1; c < ncol - 1; c++) {
+            const list = cols[c];
+            const dums = list.filter(x => x.dummy);
+            if (dums.length < 2) continue;
+            const reals = list.filter(real);
+            // Posición del haz entre los nodos reales: media (por volumen) de cuántos reales tenía cada ficticio encima.
+            let w = 0, t = 0;
+            for (const d of dums) { t += d.size * reals.filter(r => r.ord < d.ord).length; w += d.size; }
+            const at = w > 0 ? Math.round(t / w) : reals.length;
+            // Dentro del haz: por la altura relativa de quien la trae (columna anterior, ya ordenada), luego por la del
+            // siguiente tramo y la del destino final; desempate estable.
+            dums.sort((x, y) => (rank(prevOf.get(x.key)) - rank(prevOf.get(y.key))) || (rank(nextOf.get(x.key)) - rank(nextOf.get(y.key))) ||
+                (rank(endOf.get(x.key)) - rank(endOf.get(y.key))) || (x.ord - y.ord));
+            cols[c] = reals.slice(0, at).concat(dums, reals.slice(at));
+            cols[c].forEach((sl, i) => { sl.ord = i; });
+        }
+    }
+    // Huecos de una columna: entre ficticios del mismo haz no hay.
+    const joined = (list: Slot[], i: number) => bundled && i > 0 && list[i].dummy && list[i - 1].dummy;
+    const nGaps = (list: Slot[]) => list.reduce((t, _s, i) => t + (i > 0 && !joined(list, i) ? 1 : 0), 0);
+
     // ── Lado de cada retorno: el que tenga menos masa entre el nodo y el borde, sumando origen y destino ──
     // (los tramos verticales del retorno pasan junto a esos nodos y cruzan sus cintas). Empate: abajo.
     const up = new Map<string, boolean>();
@@ -149,12 +182,13 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
     }
 
     // ── Escala única ──
-    const gapOf = (n: number) => n > 1 ? Math.min(o.gap, (area.h * 0.4) / (n - 1)) : 0;
+    const gapOf = (n: number) => n > 0 ? Math.min(o.gap, (area.h * 0.4) / n) : 0;
     let k = Infinity;
     for (const list of cols) {
         if (!list.length) continue;
         const sum = list.reduce((t, s) => t + s.size, 0) + backTotal;
-        const room = area.h - gapOf(list.length) * (list.length - 1) - (nUp ? o.lanePad * (nUp + 1) : 0) - (nDown ? o.lanePad * (nDown + 1) : 0);
+        const ng = nGaps(list);
+        const room = area.h - gapOf(ng) * ng - (nUp ? o.lanePad * (nUp + 1) : 0) - (nDown ? o.lanePad * (nDown + 1) : 0);
         if (sum > 0) k = Math.min(k, Math.max(0, room) / sum);
     }
     if (!isFinite(k)) k = 0;
@@ -171,15 +205,17 @@ export function layout(nodesIn: LNodeIn[], linksIn: LLinkIn[], area: Rect, o: La
     const top0 = area.y + upRoom;
     for (let c = 0; c < ncol; c++) {
         const list = cols[c];
-        const g = gapOf(list.length);
-        const tot = list.reduce((t, s) => t + s.size * k, 0) + g * Math.max(0, list.length - 1);
+        const ng = nGaps(list);
+        const g = gapOf(ng);
+        const tot = list.reduce((t, s) => t + s.size * k, 0) + g * ng;
         // Con escala fija (small multiples) arriba: los paneles se comparan desde la misma línea.
         let y = top0 + (o.k !== undefined && o.k > 0 ? 0 : Math.max(0, (usable - tot) / 2));
-        for (const s of list) {
+        list.forEach((s, i) => {
+            if (i > 0) y += joined(list, i) ? 0 : g;
             const h = s.size * k;
             nodes.set(s.key, { key: s.key, col: c, dummy: s.dummy, x: colX[c], y, w: o.nodeW, h });
-            y += h + g;
-        }
+            y += h;
+        });
     }
 
     // ── Apilado de cintas en cada nodo ──

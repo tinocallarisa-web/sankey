@@ -1,0 +1,15 @@
+Origen,Destino,Valor
+Web,Carrito,500
+App,Carrito,400
+Tienda,Caja,300
+Carrito,Pago,700
+Caja,Pago,250
+Pago,Pedido,800
+Pedido,Entregado,700
+Pedido,Devuelto,100
+Web,Pedido,120
+App,Pedido,90
+Web,Entregado,60
+App,Devuelto,30
+Tienda,Entregado,40
+Carrito,Entregado,50
