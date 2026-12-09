@@ -62,34 +62,10 @@ def with_cmp(d, f, name="Presupuesto"):
 
 PARES = pd.read_excel(XL, sheet_name="Pares")
 ETAPAS = pd.read_excel(XL, sheet_name="Etapas")
-BAL = pd.read_excel(XL, sheet_name="Balance")
-BALP = pd.read_excel(XL, sheet_name="Balance pérdida")
 
 
 def d_pairs(**kw): return dv(PARES, [("Origen", "source"), ("Destino", "target")], "Valor", **kw)
 def d_stages(**kw): return dv(ETAPAS, [("Canal", "stages"), ("Región", "stages"), ("Familia", "stages")], "Valor", **kw)
-def d_bal(df=BAL, **kw): return dv(df, [("Concepto", "concept")], "Importe", **kw)
-def d_wide(lines, objects=None):
-    """P&L ancho: sin categorías, una medida por línea. lines = [(nombre, valor, objetos_de_la_medida)]."""
-    vals = []
-    for nm, v, lo in lines:
-        sc = src(nm, "values", True, "#,0")
-        if lo: sc["objects"] = {"lines": lo}
-        vals.append({"source": sc, "values": [float(v)]})
-    return {"metadata": {"columns": [x["source"] for x in vals], "objects": objects or {}}, "categorical": {"values": vals}}
-
-
-INC = {"type": "income"}
-def wide_pl(ebit=1200, sign=1, after=True):
-    """Begudes Nord en ancho, costes en positivo (sign=1) o en negativo (sign=-1)."""
-    c = lambda v: sign * v
-    return [("Ventas Horeca", 5200, INC), ("Ventas Retail", 4800, INC), ("Ventas Online", 1200, INC), ("Otros ingresos", 300, INC),
-            ("Coste de mercancía", c(5600), {"subtotalAfter": True, "subtotalName": "Margen bruto"} if after else None),
-            ("Personal", c(2300), None), ("Logística", c(1250), None), ("Marketing", c(700), None), ("Amortizaciones", c(450), None),
-            ("EBIT", ebit, {"type": "subtotal"}), ("Gastos financieros", c(180), None), ("Impuesto de sociedades", c(240), None)]
-
-
-def d_sub(df=BAL, **kw): return dv(df, [("Concepto", "concept"), ("Grupo", "conceptGroup")], "Importe", **kw)
 
 
 async def page(browser, W, H, opts):
@@ -149,13 +125,10 @@ async def run(b):
         tag = f"{W}x{H}"
         n1, _ = await scene(b, f"pares_{tag}", d_pairs(), W, H, lic)
         n2, _ = await scene(b, f"etapas_{tag}", d_stages(), W, H, lic)
-        n3, _ = await scene(b, f"balance_{tag}", d_bal(), W, H, lic)
         if W == 1200:
             print("    línea de estado pares:", n1)
             print("    línea de estado etapas:", n2)
-            print("    línea de estado balance:", n3)
             check("pares: cuenta ceros, negativos y descuadres", "Zeros not drawn: 1" in n1 and "Negatives excluded: 1" in n1, n1)
-            check("balance: línea de cuadre", "Income 11.5K −" in n3 and "Result 780" in n3, n3)
 
     # Estructura del modelo (pares): ciclo como retorno, A→A como bucle, salto de etapa con nodo ficticio.
     async def estructura(pg):
@@ -177,11 +150,6 @@ async def run(b):
     _, hasBlank2 = await scene(b, "etapas_skip", d_stages(objects={"order": {"blankStage": "skip"}}), 1200, 700, lic, extra=blanks)
     check("etapas: con Skip no hay nodo (Blank)", not hasBlank2)
 
-    # Balance con pérdida: nodo Loss a la izquierda, sin Result.
-    async def perdida(pg):
-        return await pg.evaluate("() => Array.from(document.querySelectorAll('.tcsk-labels text')).map(t => t.textContent)")
-    n, labs = await scene(b, "balance_perdida_1200x700", d_bal(BALP), 1200, 700, lic, extra=perdida)
-    check("balance con pérdida: Loss y Total, sin Result", "Loss" in labs and "Total" in labs and "Result" not in labs, str(labs[:6]) + " | " + n)
 
     # Hover y clic: sin eventos de render nuevos (1:1), selección con ids.
     async def interaccion(pg):
@@ -222,7 +190,7 @@ async def run(b):
     # Alto contraste, estilo Pro, orden por cruces, estados vacíos.
     await scene(b, "etapas_altocontraste", d_stages(), 900, 520, dict(lic, hc=True))
     await scene(b, "etapas_crossings", d_stages(objects={"order": {"nodeOrder": "crossings"}}), 1200, 700, lic)
-    await scene(b, "balance_boardroom", d_bal(objects={"style": {"template": "boardroom"}}), 1200, 700, lic, view=1)
+    await scene(b, "etapas_boardroom", d_stages(objects={"style": {"template": "boardroom"}}), 1200, 700, lic, view=1)
     await scene(b, "vacio_landing", None, 900, 520, lic)
     half = d_pairs(); half["categorical"]["categories"] = half["categorical"]["categories"][:1]; half["metadata"]["columns"] = [half["metadata"]["columns"][0], half["metadata"]["columns"][2]]
     await scene(b, "vacio_falta_target", half, 900, 520, lic)
@@ -316,10 +284,9 @@ async def run(b):
           fromL and "Branches collapsed: 1" in r["note"] and not [x for x in r["labs2"] if x.startswith("From ")] and not r["sel"] and r["ev"] == "SF",
           f"{fromL} · {r['note']} ev={r['ev']}")
 
-    _, labs = await scene(b, "pares_grupos", d_pairs(objects={"clustering": {"mode": "small", "threshold": 10}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(LABS))
-    n, labsb = await scene(b, "balance_grupos", d_bal(objects={"clustering": {"mode": "small", "threshold": 5}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(LABS))
-    check("agrupar en pares y balance: aparece un grupo y la línea de estado lo cuenta", any(x.startswith("Other (+") for x in labs) and any(x.startswith("Other (+") for x in labsb) and "Nodes grouped:" in n,
-          f"pares {[x for x in labs if x.startswith('Other')]} · balance {[x for x in labsb if x.startswith('Other')]} · {n}")
+    n, labs = await scene(b, "pares_grupos", d_pairs(objects={"clustering": {"mode": "small", "threshold": 10}}), 1200, 700, lic, extra=lambda pg: pg.evaluate(LABS))
+    check("agrupar en pares: aparece un grupo y la línea de estado lo cuenta", any(x.startswith("Other (+") for x in labs) and "Nodes grouped:" in n,
+          f"pares {[x for x in labs if x.startswith('Other')]} · {n}")
 
     # ── By field (Pro), recordar el estado y colores estables ──
     ZONA = {"Barcelona": "Costa", "Tarragona": "Costa", "Girona": "Interior", "Lleida": "Interior"}
@@ -371,8 +338,7 @@ async def run(b):
     de = dict(lic, locale="de-DE")
     for W, H in ((300, 200), (400, 250), (470, 380), (600, 350), (900, 500)):
         for nm, d in (("etapas", dv(EL, [("Canal", "stages"), ("Región", "stages"), ("Familia", "stages")], "Valor")),
-                      ("pares", dv(PL, [("Origen", "source"), ("Destino", "target")], "Valor")),
-                      ("balance", d_bal(BALP))):
+                      ("pares", dv(PL, [("Origen", "source"), ("Destino", "target")], "Valor"))):
             _, r = await scene(b, f"largo_{nm}_{W}x{H}", d, W, H, de, extra=lambda pg: pg.evaluate(OVER))
             check(f"largo {nm} {W}x{H}: textos sin pisarse y con nombres de nodo", not r["o"] and r["labs"] > 0, f"textos={r['n']} etiquetas={r['labs']} pisados={r['o'][:3]}")
 
@@ -380,31 +346,30 @@ async def run(b):
     C = lambda h: {"solid": {"color": h}}
     FA = {"style": {"template": "classic", "copyFormat": True, "guide": False}, "flows": {"opacity": 60, "colorBy": "target"},
           "labels": {"fontSize": 11, "color": C("#112233"), "units": "millions"}, "order": {"nodeOrder": "value"},
-          "balance": {"incomeColor": C("#00AA00"), "totalLabel": "Total X", "costsAs": "positive"}, "accessibility": {"focusWidth": 4}}
-    FB = {"style": {"copyFormat": True, "guide": False}, "labels": {"bold": True, "units": "thousands"}, "order": {"nodeOrder": "name"},
-          "balance": {"totalLabel": "Mine"}}
+          "accessibility": {"focusWidth": 4}}
+    FB = {"style": {"copyFormat": True, "guide": False}, "labels": {"bold": True, "units": "thousands"}, "order": {"nodeOrder": "name"}}
     async def copia(pg):
         await pg.evaluate("() => { document.execCommand = () => false; }")
         await pg.click(".tcviz-formato button:text('Copy this format')")
         return await pg.input_value(".tcviz-formato textarea")
-    _, txt = await scene(b, "formato_copiar", d_bal(objects=FA), 900, 520, lic, view=1, extra=copia)
+    _, txt = await scene(b, "formato_copiar", d_stages(objects=FA), 900, 520, lic, view=1, extra=copia)
     j = json.loads(txt)["objects"] if txt else {}
-    check("formato: copia el aspecto y deja fuera unidades, orden, textos, costes y accesibilidad",
+    check("formato: copia el aspecto y deja fuera unidades, orden y accesibilidad",
           j.get("labels") == {"fontSize": 11, "color": "#112233"} and j.get("flows") == {"opacity": 60, "colorBy": "target"} and j.get("style") == {"template": "classic"}
-          and j.get("balance") == {"incomeColor": "#00AA00"} and "order" not in j and "accessibility" not in j, txt)
+          and "order" not in j and "accessibility" not in j, txt)
     async def pega(pg):
         await pg.fill(".tcviz-formato textarea", txt)
         en = await pg.is_enabled(".tcviz-formato button:text('Apply')")
         await pg.click(".tcviz-formato button:text('Apply')")
         return en, await pg.evaluate("() => __persist")
-    _, (en, pers) = await scene(b, "formato_pegar", d_bal(objects=FB), 900, 520, lic, view=1, extra=pega)
+    _, (en, pers) = await scene(b, "formato_pegar", d_stages(objects=FB), 900, 520, lic, view=1, extra=pega)
     rep = {r["objectName"]: r["properties"] for r in (pers[-1].get("replace") or [])} if pers else {}
     rem = {r["objectName"]: r["properties"] for r in (pers[-1].get("remove") or [])} if pers else {}
     check("formato: una llamada; queda el aspecto de A y se conserva lo de B que no viaja",
           en and len(pers) == 1 and rep.get("labels") == {"units": "thousands", "fontSize": 11, "color": "#112233"} and rep.get("style") == {"guide": False, "template": "classic", "copyFormat": False}
-          and rep.get("balance") == {"totalLabel": "Mine", "incomeColor": "#00AA00"} and "order" not in rep and not rem, json.dumps(pers, ensure_ascii=False))
+          and "order" not in rep and not rem, json.dumps(pers, ensure_ascii=False))
     async def hay(pg): return await pg.locator(".tcviz-formato").count()
-    _, nr = await scene(b, "formato_lectura", d_bal(objects=FA), 900, 520, lic, view=0, extra=hay)
+    _, nr = await scene(b, "formato_lectura", d_stages(objects=FA), 900, 520, lic, view=0, extra=hay)
     check("formato: el panel no sale en lectura", nr == 0, str(nr))
 
     # Etiquetas de flujo sin reborde, en blanco o negro según la cinta (prueba Desktop 08-12); negrita de nombres configurable.
@@ -507,8 +472,6 @@ async def run(b):
         check("comparison: Mark off y Labels off", c3["ghosts"] == 0 and not any("%" in t and "+" in t for t in c3["flow"]), str(c3["flow"][:2]))
         n4, _ = await scene(b, "cmp_pares_solo_comparacion", with_cmp(d_pairs(), lambda v: 100 if v == 0 else v * 0.8), 1200, 700, lic, view=1)
         check("comparison: lo que solo está en la comparación se cuenta y no se dibuja", "Only in the comparison, not drawn: 1" in n4, n4)
-        _, c5 = await scene(b, "cmp_balance", with_cmp(d_bal(), lambda v: v * 0.9), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(CMP))
-        check("comparison: balance con Result +11%", any(re.search(r"\+11\s?%", t) for t in c5["nodes"]), str(c5["nodes"]))
         async def tip(pg):
             await pg.hover(".tcsk-flow")
             return await pg.evaluate("() => JSON.stringify((window.__tips || []).slice(-1))")
@@ -518,64 +481,11 @@ async def run(b):
         nt, c6 = await scene(b, "cmp_free_lectura", with_cmp(d_stages(), lambda v: v / 1.1), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(CMP))
         check("free lectura: sin marca ni cambio, y nota", c6["ghosts"] == 0 and not any("+10" in t for t in c6["flow"]) and "comparison" in nt, nt)
 
-    # Subtotales (Pro): Concept group en orden → Ingresos → After Coste de ventas → … → Result; pérdida → balance simple y aviso.
-    SUB = """() => ({ nodes: Array.from(document.querySelectorAll('.tcsk-label text')).map(t => t.textContent),
-        heads: Array.from(document.querySelectorAll('.tcsk-head, .tcsk-header text')).map(t => t.textContent) })"""
-    if MODE == "pro":
-        n, r = await scene(b, "sub_balance", d_sub(), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
-        J = " | ".join(r["nodes"])
-        print("    subtotales:", J[:400])
-        check("subtotales: cascada Ingresos → After Coste de ventas → After Gastos de explotación → After Resultado financiero → Result",
-              all(x in J for x in ["Ingresos", "After Coste de ventas", "After Gastos de explotación", "After Resultado financiero", "Result"]) and "Total income" not in J, J[:300])
-        check("subtotales: valores 11.5K, 5.90K, 1.20K, 1.02K, 780", all(x in J for x in ["11.5K", "5.90K", "1.20K", "1.02K", "780"]), J[:300])
-        check("subtotales: % sobre los ingresos (margen 10 %, resultado 7 %, Personal 20 %)", all(x in J for x in ["1.20K · 10%", "780 · 7%", "2.30K · 20%"]), J[:300])
-        async def tip_sub(pg):
-            await pg.hover("g.tcsk-node[aria-label^='After Gastos']")
-            await pg.wait_for_timeout(100)
-            return await pg.evaluate("() => JSON.stringify((window.__tips || []).slice(-1))")
-        _, tps = await scene(b, "sub_tooltip", d_sub(), 1200, 700, lic, view=1, extra=tip_sub)
-        check("subtotales: tooltip con la fórmula del paso y % de Ingresos", "After Coste de ventas 5,900 − Gastos de explotación costs 4,700" in (tps or "") and "% of Ingresos" in (tps or ""), (tps or "")[:400])
-        check("subtotales: sin «Not used yet» ni aviso de pérdida", "Not used yet" not in n and "Subtotals not drawn" not in n, n)
-        _, r2 = await scene(b, "sub_nombres", d_sub(objects={"balance": {"subtotalLabels": "Gross margin, EBIT,EBT"}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
-        J2 = " | ".join(r2["nodes"])
-        check("subtotales: Subtotal names del autor", all(x in J2 for x in ["Gross margin", "EBIT", "EBT"]) and "After" not in J2, J2[:300])
-        n3, r3 = await scene(b, "sub_perdida", d_sub(BALP), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
-        check("subtotales con pérdida: balance simple con Loss y aviso con el grupo", "Subtotals not drawn" in n3 and any(x == "Loss" or x.startswith("Loss") for x in r3["nodes"]), n3 + " | " + " | ".join(r3["nodes"])[:200])
-        _, r4 = await scene(b, "sub_comparacion", with_cmp(d_sub(), lambda v: v * 0.9), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
-        check("subtotales + comparison: subtotales con +11 %", sum(1 for t in r4["nodes"] if re.search(r"\+11\s?%", t)) >= 3, " | ".join(r4["nodes"])[:300])
-        n5, r5 = await scene(b, "sub_grupos", d_sub(objects={"clustering": {"mode": "small", "threshold": 15}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
-        J5 = " | ".join(r5["nodes"])
-        check("subtotales + agrupar: «Other» dentro de cada grupo, cascada intacta", "Other (+" in J5 and "After Gastos de explotación" in J5 and "Nodes grouped:" in n5, J5[:300] + " · " + n5)
-        await scene(b, "sub_tamano_informe", d_sub(), 600, 350, lic, view=1)
-        await scene(b, "sub_pequeno", d_sub(), 300, 200, lic, view=1)
-    else:
-        nt, r6 = await scene(b, "sub_free_lectura", d_sub(), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(SUB))
-        J6 = " | ".join(r6["nodes"])
-        check("free lectura: balance simple sin subtotales, y nota", "After" not in J6 and "subtotals" in nt, J6[:200] + " · " + nt)
-
-    # P&L ancho (una medida por línea): tipos por medida, subtotal por «Subtotal after» y por medida Subtotal que se comprueba.
-    if MODE == "pro":
-        n, r = await scene(b, "pl_ancho", d_wide(wide_pl()), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
-        J = " | ".join(r["nodes"])
-        print("    P&L ancho:", J[:400])
-        check("P&L ancho: Total income → Margen bruto → EBIT → Result con sus valores", all(x in J for x in ["Total income | 11.5K", "Margen bruto | 5.90K", "EBIT | 1.20K", "Result | 780"]), J[:400])
-        check("P&L ancho: la medida EBIT no se dibuja como línea, cuadra y no cuenta como cero", J.count("EBIT") == 1 and "do not match" not in n and "Zeros" not in n, n)
-        n2, r2 = await scene(b, "pl_ancho_negativos", d_wide(wide_pl(sign=-1)), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(SUB))
-        check("P&L ancho: costes en negativo detectados solos, mismo resultado", "Result | 780" in " | ".join(r2["nodes"]), " | ".join(r2["nodes"])[:200])
-        n3, _ = await scene(b, "pl_ancho_descuadre", d_wide(wide_pl(ebit=1300)), 1200, 700, lic, view=1)
-        check("P&L ancho: medida Subtotal que no cuadra → aviso con las dos cifras", "Subtotal measures that do not match the lines: EBIT 1.30K ≠ 1.20K" in n3, n3)
-        await scene(b, "pl_ancho_informe", d_wide(wide_pl()), 600, 350, lic, view=1)
-        await scene(b, "pl_ancho_pequeno", d_wide(wide_pl()), 300, 200, lic, view=1)
-    else:
-        nt, r4 = await scene(b, "pl_ancho_free_lectura", d_wide(wide_pl()), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(SUB))
-        J4 = " | ".join(r4["nodes"])
-        check("free lectura P&L ancho: tipos sí (Result 780), escalones no, y nota", "Result | 780" in J4 and "Margen bruto" not in J4 and "subtotals" in nt, J4[:200] + " · " + nt)
-
     # Free sin licencia: estilo Pro editando = vista previa con marca; en lectura, resultado gratis sin marca.
     if MODE == "free":
         async def wm(pg): return await pg.evaluate("() => getComputedStyle(document.querySelector('.tcviz-wm')).display")
-        _, edit = await scene(b, "free_estilo_edicion", d_bal(objects={"style": {"template": "boardroom"}}), 900, 520, lic, view=1, extra=wm)
-        _, read = await scene(b, "free_estilo_lectura", d_bal(objects={"style": {"template": "boardroom"}}), 900, 520, lic, view=0, extra=wm)
+        _, edit = await scene(b, "free_estilo_edicion", d_stages(objects={"style": {"template": "boardroom"}}), 900, 520, lic, view=1, extra=wm)
+        _, read = await scene(b, "free_estilo_lectura", d_stages(objects={"style": {"template": "boardroom"}}), 900, 520, lic, view=0, extra=wm)
         check("free: marca de agua editando, nunca en lectura", edit == "flex" and read == "none", f"edición={edit} lectura={read}")
 
 

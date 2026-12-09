@@ -10,7 +10,6 @@ informes, así que están todos aunque el código del hito 0 aún no use migraci
 Modo por roles, sin interruptor (una condición por modo):
   Source + Target            -> pares
   Stages (2-10)              -> etapas
-  Concept (+ Concept group)  -> balance
   Entity + Period + State    -> migración (roles publicados; el modo llega más tarde)
 Varios campos en un pozo con "for": {"in": ...}, nunca "bind" (lección del Gantt, 02-12-2026).
 
@@ -23,12 +22,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # (nombre interno, nombre visible, tipo, descripción)
 ROLES = [
-    ("values", "Value", "Measure", "The size of each flow. For a P&L, one measure per line in statement order (revenue, costs, subtotals), or one signed amount with Concept."),
-    ("source", "Source", "Grouping", "Where each flow starts. Use with Target (pairs mode). To use Stages or Concept instead, remove Source and Target first."),
-    ("target", "Target", "Grouping", "Where each flow ends. Use with Source (pairs mode). To use Stages or Concept instead, remove Source and Target first."),
-    ("stages", "Stages", "Grouping", "Two to ten fields, one column per field: channel, region, product (stages mode). Locked while Source, Target or Concept has a field: remove it first."),
-    ("concept", "Concept", "Grouping", "P&L line of each row, with one signed amount in Value: income positive, costs negative. Or leave it empty and put one measure per P&L line in Value. Locked while Source, Target or Stages has a field: remove it first."),
-    ("conceptGroup", "Concept group (Pro)", "Grouping", "Statement section of each concept, in order (use Sort by column): revenue, cost of sales, operating expenses, taxes. Each section is a subtotal step."),
+    ("values", "Value", "Measure", "The size of each flow."),
+    ("source", "Source", "Grouping", "Where each flow starts. Use with Target (pairs mode). To use Stages instead, remove Source and Target first."),
+    ("target", "Target", "Grouping", "Where each flow ends. Use with Source (pairs mode). To use Stages instead, remove Source and Target first."),
+    ("stages", "Stages", "Grouping", "Two to ten fields, one column per field: channel, region, product (stages mode). Locked while Source or Target has a field: remove it first."),
     ("entity", "Entity", "Grouping", "The customer, product or account that moves between states (migration mode)."),
     ("period", "Period", "Grouping", "The date or period of each state (migration mode)."),
     ("state", "State", "Grouping", "The state of the entity in each period: segment, tier, status (migration mode)."),
@@ -94,7 +91,7 @@ OBJECTS = [
         ("shape", "Shape", E(("bar", "Enum_sh_bar", "Bar"), ("rounded", "Enum_sh_rounded", "Rounded"), ("capsule", "Enum_sh_capsule", "Capsule"))),
     ]),
     ("flows", "Flows", [
-        ("colorBy", "Color flows by", E(("auto", "Enum_cb_auto", "Auto (balance: by sign, else source)"), ("source", "Enum_cb_source", "Source"),
+        ("colorBy", "Color flows by", E(("auto", "Enum_cb_auto", "Auto (source)"), ("source", "Enum_cb_source", "Source"),
                                         ("target", "Enum_cb_target", "Target"), ("neutral", "Enum_cb_neutral", "Neutral"),
                                         ("first", "Enum_cb_first", "First stage (follow each origin)"),
                                         ("last", "Enum_cb_last", "Last stage (where each path ends)"))),
@@ -128,25 +125,8 @@ OBJECTS = [
         ("color", "Text color (empty = automatic)", "color"),
         ("units", "Display units", UNITS),
     ]),
-    ("lines", "P&L lines", [
-        ("type", "Line type", E(("income", "Enum_lt_income", "Income (adds)"), ("cost", "Enum_lt_cost", "Cost (subtracts)"), ("subtotal", "Enum_lt_subtotal", "Subtotal (closes a step)"))),
-        ("subtotalAfter", "Subtotal after this line (Pro)", "bool"),
-        ("subtotalName", "Subtotal name", "text"),
-    ]),
-    ("balance", "P&L", [
-        ("costsAs", "Costs stored as", E(("negative", "Enum_ca_negative", "Negative"), ("positive", "Enum_ca_positive", "Positive (expense accounts)"))),
-        ("totalLabel", "Total label (empty = automatic)", "text"),
-        ("resultLabel", "Result label (empty = automatic)", "text"),
-        ("lossLabel", "Loss label (empty = automatic)", "text"),
-        ("subtotalLabels", "Subtotal names, comma-separated (empty = automatic)", "text"),
-        ("incomeColor", "Income color", "color"),
-        ("costColor", "Cost color", "color"),
-        ("profitColor", "Profit color", "color"),
-        ("lossColor", "Loss color", "color"),
-    ]),
     ("status", "Status line", [
         ("show", "Show", "bool"),
-        ("equation", "Balance equation", "bool"),
     ]),
     ("smallMultiples", "Small multiples", [
         ("columns", "Columns (0 = automatic)", "num"),
@@ -184,8 +164,8 @@ def ptype(t):
     if t == "size": return {"formatting": {"fontSize": True}}
     return {"enumeration": t}
 
-GROUPING = ["source", "target", "stages", "concept", "conceptGroup", "entity", "period", "state", "nodeGroup", "panel"]
-MULTI = {"stages", "tooltips", "values", "comparison"}
+GROUPING = ["source", "target", "stages", "entity", "period", "state", "nodeGroup", "panel"]
+MULTI = {"stages", "tooltips"}
 
 def cond(**allowed):
     """Condición de un modo: los roles de agrupación no nombrados quedan a 0; medidas y extras comunes a todos."""
@@ -224,8 +204,6 @@ def main():
             "conditions": [
                 cond(source=1, target=1),                 # pares
                 cond(stages=10),                          # etapas
-                cond(concept=1, conceptGroup=1),          # balance (formato largo)
-                cond(values=30, comparison=30),           # P&L ancho: una medida por línea
                 cond(entity=1, period=1, state=1),        # migración
             ],
             "categorical": {

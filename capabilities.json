@@ -5,7 +5,7 @@
       "kind": "Measure",
       "displayName": "Value",
       "displayNameKey": "Role_values",
-      "description": "The size of each flow. For a P&L, one measure per line in statement order (revenue, costs, subtotals), or one signed amount with Concept.",
+      "description": "The size of each flow.",
       "descriptionKey": "Role_values_Desc"
     },
     {
@@ -13,7 +13,7 @@
       "kind": "Grouping",
       "displayName": "Source",
       "displayNameKey": "Role_source",
-      "description": "Where each flow starts. Use with Target (pairs mode). To use Stages or Concept instead, remove Source and Target first.",
+      "description": "Where each flow starts. Use with Target (pairs mode). To use Stages instead, remove Source and Target first.",
       "descriptionKey": "Role_source_Desc"
     },
     {
@@ -21,7 +21,7 @@
       "kind": "Grouping",
       "displayName": "Target",
       "displayNameKey": "Role_target",
-      "description": "Where each flow ends. Use with Source (pairs mode). To use Stages or Concept instead, remove Source and Target first.",
+      "description": "Where each flow ends. Use with Source (pairs mode). To use Stages instead, remove Source and Target first.",
       "descriptionKey": "Role_target_Desc"
     },
     {
@@ -29,24 +29,8 @@
       "kind": "Grouping",
       "displayName": "Stages",
       "displayNameKey": "Role_stages",
-      "description": "Two to ten fields, one column per field: channel, region, product (stages mode). Locked while Source, Target or Concept has a field: remove it first.",
+      "description": "Two to ten fields, one column per field: channel, region, product (stages mode). Locked while Source or Target has a field: remove it first.",
       "descriptionKey": "Role_stages_Desc"
-    },
-    {
-      "name": "concept",
-      "kind": "Grouping",
-      "displayName": "Concept",
-      "displayNameKey": "Role_concept",
-      "description": "P&L line of each row, with one signed amount in Value: income positive, costs negative. Or leave it empty and put one measure per P&L line in Value. Locked while Source, Target or Stages has a field: remove it first.",
-      "descriptionKey": "Role_concept_Desc"
-    },
-    {
-      "name": "conceptGroup",
-      "kind": "Grouping",
-      "displayName": "Concept group (Pro)",
-      "displayNameKey": "Role_conceptGroup",
-      "description": "Statement section of each concept, in order (use Sort by column): revenue, cost of sales, operating expenses, taxes. Each section is a subtotal step.",
-      "descriptionKey": "Role_conceptGroup_Desc"
     },
     {
       "name": "entity",
@@ -118,12 +102,6 @@
           "stages": {
             "max": 0
           },
-          "concept": {
-            "max": 0
-          },
-          "conceptGroup": {
-            "max": 0
-          },
           "entity": {
             "max": 0
           },
@@ -159,12 +137,6 @@
           "stages": {
             "max": 10
           },
-          "concept": {
-            "max": 0
-          },
-          "conceptGroup": {
-            "max": 0
-          },
           "entity": {
             "max": 0
           },
@@ -198,94 +170,6 @@
             "max": 0
           },
           "stages": {
-            "max": 0
-          },
-          "concept": {
-            "max": 1
-          },
-          "conceptGroup": {
-            "max": 1
-          },
-          "entity": {
-            "max": 0
-          },
-          "period": {
-            "max": 0
-          },
-          "state": {
-            "max": 0
-          },
-          "nodeGroup": {
-            "max": 1
-          },
-          "panel": {
-            "max": 1
-          },
-          "values": {
-            "max": 1
-          },
-          "comparison": {
-            "max": 1
-          },
-          "tooltips": {
-            "max": 10
-          }
-        },
-        {
-          "source": {
-            "max": 0
-          },
-          "target": {
-            "max": 0
-          },
-          "stages": {
-            "max": 0
-          },
-          "concept": {
-            "max": 0
-          },
-          "conceptGroup": {
-            "max": 0
-          },
-          "entity": {
-            "max": 0
-          },
-          "period": {
-            "max": 0
-          },
-          "state": {
-            "max": 0
-          },
-          "nodeGroup": {
-            "max": 1
-          },
-          "panel": {
-            "max": 1
-          },
-          "values": {
-            "max": 30
-          },
-          "comparison": {
-            "max": 30
-          },
-          "tooltips": {
-            "max": 10
-          }
-        },
-        {
-          "source": {
-            "max": 0
-          },
-          "target": {
-            "max": 0
-          },
-          "stages": {
-            "max": 0
-          },
-          "concept": {
-            "max": 0
-          },
-          "conceptGroup": {
             "max": 0
           },
           "entity": {
@@ -334,16 +218,6 @@
             },
             {
               "bind": {
-                "to": "concept"
-              }
-            },
-            {
-              "bind": {
-                "to": "conceptGroup"
-              }
-            },
-            {
-              "bind": {
                 "to": "entity"
               }
             },
@@ -377,13 +251,13 @@
         "values": {
           "select": [
             {
-              "for": {
-                "in": "values"
+              "bind": {
+                "to": "values"
               }
             },
             {
-              "for": {
-                "in": "comparison"
+              "bind": {
+                "to": "comparison"
               }
             },
             {
@@ -696,7 +570,7 @@
             "enumeration": [
               {
                 "value": "auto",
-                "displayName": "Auto (balance: by sign, else source)",
+                "displayName": "Auto (source)",
                 "displayNameKey": "Enum_cb_auto"
               },
               {
@@ -982,145 +856,6 @@
         }
       }
     },
-    "lines": {
-      "displayName": "P&L lines",
-      "displayNameKey": "Obj_lines",
-      "properties": {
-        "type": {
-          "displayName": "Line type",
-          "displayNameKey": "Prop_lines_type",
-          "type": {
-            "enumeration": [
-              {
-                "value": "income",
-                "displayName": "Income (adds)",
-                "displayNameKey": "Enum_lt_income"
-              },
-              {
-                "value": "cost",
-                "displayName": "Cost (subtracts)",
-                "displayNameKey": "Enum_lt_cost"
-              },
-              {
-                "value": "subtotal",
-                "displayName": "Subtotal (closes a step)",
-                "displayNameKey": "Enum_lt_subtotal"
-              }
-            ]
-          }
-        },
-        "subtotalAfter": {
-          "displayName": "Subtotal after this line (Pro)",
-          "displayNameKey": "Prop_lines_subtotalAfter",
-          "type": {
-            "bool": true
-          }
-        },
-        "subtotalName": {
-          "displayName": "Subtotal name",
-          "displayNameKey": "Prop_lines_subtotalName",
-          "type": {
-            "text": true
-          }
-        }
-      }
-    },
-    "balance": {
-      "displayName": "P&L",
-      "displayNameKey": "Obj_balance",
-      "properties": {
-        "costsAs": {
-          "displayName": "Costs stored as",
-          "displayNameKey": "Prop_balance_costsAs",
-          "type": {
-            "enumeration": [
-              {
-                "value": "negative",
-                "displayName": "Negative",
-                "displayNameKey": "Enum_ca_negative"
-              },
-              {
-                "value": "positive",
-                "displayName": "Positive (expense accounts)",
-                "displayNameKey": "Enum_ca_positive"
-              }
-            ]
-          }
-        },
-        "totalLabel": {
-          "displayName": "Total label (empty = automatic)",
-          "displayNameKey": "Prop_balance_totalLabel",
-          "type": {
-            "text": true
-          }
-        },
-        "resultLabel": {
-          "displayName": "Result label (empty = automatic)",
-          "displayNameKey": "Prop_balance_resultLabel",
-          "type": {
-            "text": true
-          }
-        },
-        "lossLabel": {
-          "displayName": "Loss label (empty = automatic)",
-          "displayNameKey": "Prop_balance_lossLabel",
-          "type": {
-            "text": true
-          }
-        },
-        "subtotalLabels": {
-          "displayName": "Subtotal names, comma-separated (empty = automatic)",
-          "displayNameKey": "Prop_balance_subtotalLabels",
-          "type": {
-            "text": true
-          }
-        },
-        "incomeColor": {
-          "displayName": "Income color",
-          "displayNameKey": "Prop_balance_incomeColor",
-          "type": {
-            "fill": {
-              "solid": {
-                "color": true
-              }
-            }
-          }
-        },
-        "costColor": {
-          "displayName": "Cost color",
-          "displayNameKey": "Prop_balance_costColor",
-          "type": {
-            "fill": {
-              "solid": {
-                "color": true
-              }
-            }
-          }
-        },
-        "profitColor": {
-          "displayName": "Profit color",
-          "displayNameKey": "Prop_balance_profitColor",
-          "type": {
-            "fill": {
-              "solid": {
-                "color": true
-              }
-            }
-          }
-        },
-        "lossColor": {
-          "displayName": "Loss color",
-          "displayNameKey": "Prop_balance_lossColor",
-          "type": {
-            "fill": {
-              "solid": {
-                "color": true
-              }
-            }
-          }
-        }
-      }
-    },
     "status": {
       "displayName": "Status line",
       "displayNameKey": "Obj_status",
@@ -1128,13 +863,6 @@
         "show": {
           "displayName": "Show",
           "displayNameKey": "Prop_status_show",
-          "type": {
-            "bool": true
-          }
-        },
-        "equation": {
-          "displayName": "Balance equation",
-          "displayNameKey": "Prop_status_equation",
           "type": {
             "bool": true
           }

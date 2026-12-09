@@ -10,14 +10,14 @@
  *
  * By field (Pro, rol Node group): el campo es un padre de los nodos (Región dentro de Zona). En etapas se aplica a la etapa
  *    cuyos valores pertenecen cada uno a un solo grupo (la más fina si hay varias); en pares, a los destinos puros o, si no
- *    encajan, a los orígenes puros; en balance no se aplica (allí está Concept group). Cada grupo se despliega por separado.
+ *    encajan, a los orígenes puros. Cada grupo se despliega por separado.
  * (Blank) nunca entra en un grupo: esconder el dato que falta dentro de «Other» no sería honesto.
  * El volumen se conserva siempre: un grupo suma sus miembros y lleva todas sus filas (la selección filtra todas).
  * Pares: solo se agrupan orígenes puros (sin entradas) y destinos puros (sin salidas); un nodo intermedio agrupado crearía
- * ciclos falsos. Balance: ingresos pequeños y costes pequeños, cada uno con su grupo.
+ * ciclos falsos.
  */
 
-import { SEP, balanceKey } from "./model";
+import { SEP } from "./model";
 
 export interface GroupOpts {
     mode: string;            // "off" | "small" | "field"
@@ -37,7 +37,6 @@ export interface GroupOut {
     stageEnd?: (c: number, i: number) => boolean;
     src?: (i: number) => string;
     tgt?: (i: number) => string;
-    concept?: (i: number) => string;
     /** Clave del nodo grupo (plegado) → grupo. */
     groups: Map<string, GroupInfo>;
     /** Grupos desplegados: id → claves de sus miembros (para el botón «agrupar otra vez»). */
@@ -46,11 +45,11 @@ export interface GroupOut {
     from: Map<string, string>;
     /** Nodos escondidos dentro de grupos plegados. */
     hidden: number;
-    /** By field sin sitio donde aplicarse: "nostage" (ninguna etapa cabe en el campo) o "balance". */
+    /** By field sin sitio donde aplicarse: "nostage" (ninguna etapa cabe en el campo). */
     fieldNote: string;
 }
 
-const ZW = "​"; // distingue dos grupos con el mismo texto visible (pares: orígenes / destinos; balance: ingresos / costes)
+const ZW = "​"; // distingue dos grupos con el mismo texto visible (pares: orígenes / destinos)
 
 /**
  * Valores pequeños de un mapa nombre → suma: por % del total o fuera de los N mayores. Vacío si queda uno solo.
@@ -207,42 +206,5 @@ export function groupPairs(n: number, value: (i: number) => number | null, src: 
     }
     out.src = i => { const nm = src(i); return rs.get(nm) ?? nm; };
     out.tgt = i => { const nm = tgt(i); return rt.get(nm) ?? nm; };
-    return out;
-}
-
-export function groupBalance(n: number, value: (i: number) => number | null, concept: (i: number) => string, costsPositive: boolean, o: GroupOpts,
-    group: ((i: number) => string) | null = null, groupOrder: string[] = []): GroupOut {
-    const out: GroupOut = { groups: new Map(), expandedMembers: new Map(), from: new Map(), hidden: 0, fieldNote: "" };
-    const sign = (i: number) => { let v = value(i); if (v === null || !isFinite(v) || v === 0) return 0; if (costsPositive) v = -v; return v > 0 ? 1 : -1; };
-    // Con subtotales (Concept group) se agrupa dentro de cada grupo: «Other» nunca mezcla costes de dos subtotales.
-    const gnames: string[] = groupOrder.slice();
-    const gi = (i: number) => { if (!group) return -1; const g = group(i); let k = gnames.indexOf(g); if (k < 0) { k = gnames.length; gnames.push(g); } return k; };
-    const inc = new Map<number, Map<string, number>>(), cost = new Map<number, Map<string, number>>();
-    const bucket = (m: Map<number, Map<string, number>>, g: number) => { let b = m.get(g); if (!b) { b = new Map(); m.set(g, b); } return b; };
-    for (let i = 0; i < n; i++) {
-        const sg = sign(i);
-        if (!sg) continue;
-        const g = gi(i); // solo filas con importe: el mismo índice de grupo que el modelo
-        add(bucket(sg > 0 ? inc : cost, g), concept(i), Math.abs(value(i)));
-    }
-    const ri = new Map<string, string>(), rc = new Map<string, string>();
-    const rk = (g: number, nm: string) => g + SEP + nm;
-    if (o.mode === "small") {
-        const side = (sums: Map<string, number>, g: number, id: string, kind: "i" | "c", suffix: string, into: Map<string, string>) => {
-            const small = smallSet(sums, o.pct, o.topN);
-            if (!small.size) return;
-            const gname = o.label + " (+" + small.size + ")" + suffix;
-            const members = Array.from(small).map(nm => balanceKey(kind, nm, g));
-            if (o.expanded.has(id)) { out.expandedMembers.set(id, members); return; }
-            small.forEach(nm => into.set(rk(g, nm), gname));
-            out.groups.set(balanceKey(kind, gname, g), { id, members });
-            out.hidden += small.size;
-        };
-        // El sufijo invisible separa «Other» de ingresos y de costes, y el de cada grupo (mismo texto visible).
-        inc.forEach((sums, g) => side(sums, g, "binc" + (g >= 0 ? g : ""), "i", ZW.repeat(2 * (g + 1)), ri));
-        cost.forEach((sums, g) => side(sums, g, "bcost" + (g >= 0 ? g : ""), "c", ZW.repeat(2 * (g + 1) + 1), rc));
-    }
-    if (o.mode === "field") out.fieldNote = "balance";
-    out.concept = i => { const nm = concept(i); const sg = sign(i); const k = rk(group ? gnames.indexOf(group(i)) : -1, nm); return (sg > 0 ? ri.get(k) : sg < 0 ? rc.get(k) : undefined) ?? nm; };
     return out;
 }

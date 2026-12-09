@@ -6,8 +6,6 @@ Hojas:
                  que vuelven al almacén), un A→A (reubicación interna), un cero, un negativo y un salto de etapa
                  (Planta Reus → Tiendas propias sin pasar por almacén).
   Etapas         Canal, Región, Familia, Valor (ventas netas, miles de €), con una fila sin región (Blank) y un cero.
-  Balance        Concepto, Grupo, Importe con signo (miles de €): ventas positivas, costes negativos, resultado positivo.
-  Balance pérdida  El mismo plan de cuentas en un año con pérdida.
 
   python tools/dataset_sankey.py      (escribe Sankey_Dataset.xlsx en la raíz del repo)
 """
@@ -43,21 +41,6 @@ REGIONES = {"Barcelona": 0.48, "Girona": 0.17, "Lleida": 0.15, "Tarragona": 0.20
 FAMILIAS = {"Aguas": 0.22, "Refrescos": 0.31, "Cervezas": 0.29, "Zumos": 0.10, "Café": 0.08}
 TOTAL = 11200
 
-BALANCE = [
-    ("Ventas Horeca", "Ingresos", 5200), ("Ventas Retail", "Ingresos", 4800), ("Ventas Online", "Ingresos", 1200),
-    ("Otros ingresos", "Ingresos", 300),
-    ("Coste de mercancía", "Coste de ventas", -5600), ("Personal", "Gastos de explotación", -2300),
-    ("Logística", "Gastos de explotación", -1250), ("Marketing", "Gastos de explotación", -700),
-    ("Amortizaciones", "Gastos de explotación", -450), ("Gastos financieros", "Resultado financiero", -180),
-    ("Impuesto de sociedades", "Impuestos", -240),
-]
-BALANCE_PERDIDA = [
-    ("Ventas Horeca", "Ingresos", 3900), ("Ventas Retail", "Ingresos", 4100), ("Ventas Online", "Ingresos", 600),
-    ("Otros ingresos", "Ingresos", 150),
-    ("Coste de mercancía", "Coste de ventas", -5100), ("Personal", "Gastos de explotación", -2250),
-    ("Logística", "Gastos de explotación", -1300), ("Marketing", "Gastos de explotación", -620),
-    ("Amortizaciones", "Gastos de explotación", -470), ("Gastos financieros", "Resultado financiero", -210),
-]
 
 
 def main():
@@ -78,11 +61,6 @@ def main():
                 v = TOTAL * pc * pr * pf * random.uniform(0.75, 1.25)
                 ws.append([c, r, f, round(v, 1)])
     ws.append(["Online", None, "Café", 38.0])    # fila sin región: (Blank) / saltar / terminar
-    for name, rows in (("Balance", BALANCE), ("Balance pérdida", BALANCE_PERDIDA)):
-        ws = wb.create_sheet(name)
-        ws.append(["Concepto", "Grupo", "Importe"])
-        for r in rows:
-            ws.append(list(r))
     out = os.path.join(ROOT, "Sankey_Dataset.xlsx")
     wb.save(out)
     print("escrito", out)
