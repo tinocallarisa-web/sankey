@@ -218,6 +218,14 @@ async def run(b):
     check(f"migración: clic en New pasa las {rows_new} filas de sus 20 entidades", sel[:1] == [rows_new], str(sel))
     check("migración: sin «Zeros not drawn» por las filas que no representan a la entidad", "Zeros" not in (note or ""), note)
     for W, H in SIZES[:2]: await scene(b, f"migracion_{W}x{H}", d_mig(), W, H, lic)
+    # Mes de tipo fecha que Desktop manda como texto ISO (09-12): cabeceras con fecha legible, no «2024-12-31T23:00:00.000Z».
+    dd = d_mig()
+    mc = dd["categorical"]["categories"][1]
+    mc["source"]["type"] = {"dateTime": True}
+    mc["values"] = [v + "-01T00:00:00.000Z" for v in mc["values"]]
+    async def cab(pg): return await pg.evaluate("() => Array.from(document.querySelectorAll('svg text')).map(t => t.textContent).filter(t => t.includes('200'))")
+    _, cabs = await scene(b, "migracion_fecha_iso", dd, 1200, 700, lic, extra=cab)
+    check("migración: periodo fecha en texto ISO se escribe como fecha", cabs and not any("T00" in c or "Z " in c for c in cabs) and any("2025" in c for c in cabs), str(cabs[:3]))
 
     # ── Hito 1: orden guardado, arrastre, ancho mínimo y color por etapa ──
     COL0 = """() => Array.from(document.querySelectorAll("g.tcsk-node[data-ci='0']")).sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y).map(g => g.getAttribute('aria-label').split(',')[0])"""

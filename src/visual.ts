@@ -82,6 +82,16 @@ const CMP_MARK = 3;
 const PREVIEW_PANELS = 4;
 const PSEP = "\u0002";
 /** 30.000 filas por ventana × 10 = tope duro de 300.000 filas (SPEC §1). */
+/**
+ * Fechas que llegan como texto ISO (Desktop 09-12, migración con Mes de tipo fecha: «2024-12-31T23:00:00.000Z», la medianoche
+ * local en UTC). Si la columna es de fecha, se convierte a Date para formatearla en la hora local y con el formato del modelo.
+ */
+function asDate(col: DataViewCategoryColumn, v: unknown): unknown {
+    if (typeof v !== "string" || !col?.source?.type?.dateTime) return v;
+    const d = new Date(v);
+    return isNaN(d.getTime()) ? v : d;
+}
+
 const MAX_FETCH_ROUNDS = 10;
 /** Migración: 25 bloques de 30.000 = 750.000 filas (50.000 entidades × 12 periodos caben de sobra). */
 const MAX_FETCH_ROUNDS_MIGR = 25;
@@ -643,6 +653,7 @@ export class Visual implements IVisual {
      */
     private label(col: DataViewCategoryColumn, v: unknown): string {
         if (v === null || v === undefined || v === "") return this.t("UI_Blank", "(Blank)");
+        v = asDate(col, v);
         if (v instanceof Date) {
             const f = col.source.format;
             if (f) { try { return formatterFor(this.host, f).format(v); } catch { /* sigue */ } }
@@ -717,7 +728,7 @@ export class Visual implements IVisual {
         const s = this.effective();
         const n = (srcCol || stageCols[0] || eCol).values.length;
         const strOf = (c: DataViewCategoryColumn, i: number) => { const v = c.values[i]; return v === null || v === undefined || v === "" ? null : String(v); };
-        const mg: MigrOut | null = isMigr ? migrate({ n, entity: i => strOf(eCol, i), period: i => pCol.values[i], state: i => strOf(stCol, i) }) : null;
+        const mg: MigrOut | null = isMigr ? migrate({ n, entity: i => strOf(eCol, i), period: i => asDate(pCol, pCol.values[i]), state: i => strOf(stCol, i) }) : null;
         this.migrInfo = mg;
         const K = isMigr ? 2 : stageCols.length;
         this.valColEff = valCol;
