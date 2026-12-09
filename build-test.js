@@ -32,6 +32,10 @@ const restore = () => {
 process.on("exit", restore);
 process.on("SIGINT", () => { restore(); process.exit(1); });
 
+// Idiomas (SPEC §8): una clave que falte, un marcador distinto o un idioma sin registrar paran la build.
+try { execSync("python tools/audit_i18n.py", { stdio: "inherit", cwd: __dirname }); }
+catch (e) { console.error("ERROR: el auditor de idiomas ha encontrado errores (tools/audit_i18n.py)."); process.exit(1); }
+
 const json = JSON.parse(origP);
 if (json.visual.guid.endsWith("_test") || json.visual.guid.endsWith("_testfree")) {
     console.error("ERROR: el guid ya lleva sufijo de prueba: restaura pbiviz.json antes de seguir.");

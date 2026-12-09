@@ -147,3 +147,10 @@
     flex: 0 0 auto; width: 100%; height: 6.5em; box-sizing: border-box; margin: 0 0 6px; resize: none;
     font: inherit; font-size: 0.8em; border: 1px solid; border-radius: 4px; padding: 3px 5px; background: transparent;
 }
+
+// RTL (árabe, hebreo): el HTML hereda dir="rtl" del contenedor; el diagrama SVG se queda de izquierda a derecha
+// (text-anchor start/end no debe invertirse) y cada texto ordena sus caracteres solo.
+.tcsk > svg { direction: ltr; }
+.tcsk > svg text { unicode-bidi: plaintext; }
+// En RTL, espejo: el panel a la izquierda y el diagrama (que con dir=rtl se alinea a la derecha) a su lado.
+.tcsk[dir="rtl"] .tcsk-explain { right: auto; left: 0; border-left: none; border-right: 1px solid; padding: 4px 10px 4px 6px; }

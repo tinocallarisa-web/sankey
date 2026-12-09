@@ -512,6 +512,18 @@ async def run(b):
         lines = cp["txt"].split("\n")
         check("copy summary: título, total y una línea por flujo", lines[0].startswith("What explains the change — Valor vs Presupuesto") and "Change:" in lines[1] and len(lines) == cp["n"] + 2 and all(l.startswith("• ") for l in lines[2:]), cp["txt"][:200])
         check("copy summary: el botón responde (Copied o Ctrl+C)", cp["btn"] in ("Copied", "Press Ctrl+C"), cp["btn"])
+        # RTL (árabe): el HTML de derecha a izquierda, el diagrama igual que en inglés y las flechas de los flujos «←».
+        RTLJS = """() => ({ dir: document.querySelector('.tcsk').dir, svgDir: getComputedStyle(document.querySelector('.tcsk > svg')).direction,
+            names: Array.from(document.querySelectorAll('.tcsk-ex-name')).map(n => n.textContent),
+            x: Array.from(document.querySelectorAll('.tcsk-label text')).slice(0, 6).map(t => Math.round(t.getBoundingClientRect().left)),
+            anchors: Array.from(document.querySelectorAll('.tcsk-label text')).slice(0, 6).map(t => t.getAttribute('text-anchor')),
+            over: (() => { const a = document.querySelector('.tcsk > svg').getBoundingClientRect(), b = document.querySelector('.tcsk-explain').getBoundingClientRect(); return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)); })() })"""
+        _, ren = await scene(b, "rtl_en", explain_data(d_stages())[0], 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(RTLJS))
+        _, rar = await scene(b, "rtl_ar", explain_data(d_stages())[0], 1200, 700, dict(lic, locale="ar-SA"), view=1, extra=lambda pg: pg.evaluate(RTLJS))
+        check("rtl: árabe con dir=rtl y el diagrama de izquierda a derecha", ren["dir"] == "ltr" and rar["dir"] == "rtl" and rar["svgDir"] == "ltr", f"{ren['dir']} {rar['dir']} {rar['svgDir']}")
+        check("rtl: el panel no pisa el diagrama (a la izquierda en árabe)", ren["over"] < 1 and rar["over"] < 1, f"en={ren['over']} ar={rar['over']}")
+        check("rtl: las etiquetas del diagrama no cambian de lado", rar["anchors"] == ren["anchors"], f"{ren['anchors']} / {rar['anchors']}")
+        check("rtl: flujos con «←» y sin «→»", rar["names"] and all("←" in n and "→" not in n for n in rar["names"][:5]), str(rar["names"][:2]))
         dpo, _, _ = explain_data(d_pairs(objects={"comparison": {"explain": False}}))
         _, eo = await scene(b, "explain_off", dpo, 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(EXP))
         check("explain: apagado no ocupa sitio", eo["disp"] == "none" and eo["svgW"] == 1200, str(eo["disp"]) + " " + str(eo["svgW"]))

@@ -466,6 +466,16 @@ export class Visual implements IVisual {
     }
 
     private get culture(): string { return this.host.locale; }
+    /** Árabe y hebreo (SPEC §8): el HTML del visual va de derecha a izquierda; el diagrama sigue de izquierda a derecha. */
+    private get rtl(): boolean { return /^(ar|he)(-|$)/i.test(String(this.host?.locale || "")); }
+    /** Flecha de los nombres de flujo: en RTL se lee al revés. */
+    /**
+     * Nombres de un flujo unidos con la flecha. En RTL cada nombre va aislado (FSI…PDI): si no, los nombres en alfabeto
+     * latino formarían un tramo de izquierda a derecha y la flecha «←» apuntaría al revés del flujo.
+     */
+    private joinFlow(parts: string[]): string {
+        return this.rtl ? parts.map(p => "\u2068" + p + "\u2069").join(" ← ") : parts.join(" → ");
+    }
 
     // ── Update ────────────────────────────────────────────────────────────────
 
@@ -747,7 +757,7 @@ export class Visual implements IVisual {
             const flowOf = (i: number): FlowKey | null => {
                 if (this.mode === "pairs") {
                     const a = srcN(i), z = tgtN(i);
-                    return { key: a + SEP + z, name: a + " → " + z, link: "l:p" + SEP + a + "\u0002p" + SEP + z };
+                    return { key: a + SEP + z, name: this.joinFlow([a, z]), link: "l:p" + SEP + a + "\u0002p" + SEP + z };
                 }
                 const path: string[] = [];
                 for (let c = 0; c < K; c++) {
@@ -760,7 +770,7 @@ export class Visual implements IVisual {
                     path.push(nm);
                     if (grp.stageEnd && grp.stageEnd(c, i)) break;
                 }
-                return path.length < 2 ? null : { key: path.join(SEP), name: path.join(" → ") };
+                return path.length < 2 ? null : { key: path.join(SEP), name: this.joinFlow(path) };
             };
             this.explain = explainChange(n, valueOf, cmpOf, flowOf, Math.round(clamp(s.cmpExplainN, 1, 10)));
         }
@@ -1075,6 +1085,7 @@ export class Visual implements IVisual {
         this.root.style.background = hc.on ? hc.bg : this.s.bgTransparent ? "transparent"
             : (this.s.background || (look && !this.panels.length ? (look.grad ?? look.bg) : "transparent"));
         this.root.style.fontFamily = look?.font ?? FONT_STACK;
+        this.root.dir = this.rtl ? "rtl" : "ltr";
         // Texto que escala con el visual (norma 20-11): por encima de ~760×440, el tamaño elegido.
         this.sc = clamp(Math.min(vp.width / 760, vp.height / 440), 0.6, 1);
         // Tres umbrales (SPEC §5): en pequeño se quitan textos, nunca nodos ni flujos.
@@ -1133,7 +1144,7 @@ export class Visual implements IVisual {
         const fs = this.fz(s.labelFontSize), fam = this.fam(s.labelFontFamily);
         el.style.width = pw + "px"; el.style.height = H + "px";
         el.style.fontFamily = fam; el.style.fontSize = fs + "px"; el.style.color = ink; // tipografia: px (fz devuelve px desde pt)
-        el.style.borderLeftColor = hc.on ? hc.fg : (lk?.grid || "#E1DFDD");
+        el.style.borderColor = hc.on ? hc.fg : (lk?.grid || "#E1DFDD"); // un solo lado tiene ancho (izquierdo; derecho en RTL)
         const f = (v: number) => this.fmtShort(v, this.valueFormat);
         const eps = 1e-9 * Math.max(Math.abs(e.total), Math.abs(e.cmpTotal), 1);
         const sg = (d: number) => (Math.abs(d) <= eps ? "±0" : (d > 0 ? "+" : "−") + f(Math.abs(d)));
@@ -1150,7 +1161,7 @@ export class Visual implements IVisual {
         sub.style.color = dim;
         // Pares: el total es la suma de todas las cintas (un nodo intermedio cuenta al entrar y al salir); se dice.
         const allP = this.mode === "pairs" ? this.t("UI_ExplainAll", "All flows:") + " " : "";
-        mk("tcsk-ex-line", allP + this.cmpName + " " + f(e.cmpTotal) + " → " + this.measureName + " " + f(e.total), sub);
+        mk("tcsk-ex-line", allP + this.joinFlow([this.cmpName + " " + f(e.cmpTotal), this.measureName + " " + f(e.total)]), sub);
         const tot = mk("tcsk-ex-line tcsk-ex-total", this.t("UI_ExplainTotal", "Change:") + " " + sg(dt) + pc, sub);
         tot.style.color = ink;
         const rows: { name: string; d: number; v?: number; c?: number; link?: string; other?: boolean }[] = e.items.map(it => ({ name: it.name, d: it.d, v: it.v, c: it.c, link: it.link }));
@@ -1194,7 +1205,7 @@ export class Visual implements IVisual {
             return "• " + r.name + ": " + sg(r.d) + p;
         };
         const summary = [title + " — " + this.measureName + " vs " + this.cmpName,
-            allP + this.cmpName + " " + f(e.cmpTotal) + " → " + this.measureName + " " + f(e.total) + " · " + this.t("UI_ExplainTotal", "Change:") + " " + sg(dt) + pc]
+            allP + this.joinFlow([this.cmpName + " " + f(e.cmpTotal), this.measureName + " " + f(e.total)]) + " · " + this.t("UI_ExplainTotal", "Change:") + " " + sg(dt) + pc]
             .concat(rows.map(rowTxt)).join("\n");
         const label = this.t("UI_CopySummary", "Copy summary");
         const btn = document.createElement("button");
@@ -1960,7 +1971,7 @@ export class Visual implements IVisual {
         const ofName = colName;
         const pn = this.panelOf(nd.key);
         const share = tot > 0 ? this.pct(nd.size / tot) : "";
-        return (pn ? pn.name + ": " : "") + (colName ? colName + " → " : "") + nd.name + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (share ? ", " + share + (ofName ? " " + this.t("UI_Of", "of") + " " + ofName : "") : "");
+        return (pn ? pn.name + ": " : "") + (colName ? this.joinFlow([colName, nd.name]) : nd.name) + ", " + this.fmtFull(nd.size, this.nodeFmt.get(nd.key)) + (share ? ", " + share + (ofName ? " " + this.t("UI_Of", "of") + " " + ofName : "") : "");
     }
 
     /** Teclado: una parada de Tab; ↑/↓ nodos en la etapa, ←/→ entre etapas; Enter selecciona, Ctrl+Enter suma, Shift+F10 menú. */
@@ -2127,7 +2138,7 @@ export class Visual implements IVisual {
             const sn = m.byKey.get(l.s), tn = m.byKey.get(l.t);
             const fmt = this.fmtOfRowsCached(l);
             const f = (v: number) => this.fmtFull(v, fmt);
-            items.push({ displayName: this.t("UI_Flow", "Flow"), value: sn.name + " → " + tn.name, color: this.linkColors.get(l.key) } as any);
+            items.push({ displayName: this.t("UI_Flow", "Flow"), value: this.joinFlow([sn.name, tn.name]), color: this.linkColors.get(l.key) } as any);
             items.push({ displayName: this.measureName, value: f(l.value) });
             if (sn.outV > 0) items.push({ displayName: this.t("UI_ShareSource", "% of source"), value: this.pct(l.value / sn.outV, 1) });
             if (tn.inV > 0) items.push({ displayName: this.t("UI_ShareTarget", "% of target"), value: this.pct(l.value / tn.inV, 1) });
