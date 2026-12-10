@@ -131,4 +131,4 @@ Support: support@tcviz.com
 | Images (Partner Center takes 5, in this order) | `assets/Screenshot_1.png` … `Screenshot_5.png` (1366x768) |
 | Infographics | `assets/infographic.png`, `assets/infographic-pro.png`: for the website, not for Partner Center |
 | Certification notes | `docs/CERTIFICATION-NOTES-SHORT.txt` |
-| Sample .pbix | to be built by Tino in Desktop with the production package and `Sankey_Dataset.xlsx` (pages Pairs, Stages, Migration, Tips & Hints) |
+| Sample .pbix | `model.pbix` (production package 1.0.0.0, `Sankey_Dataset.xlsx`; pages Pairs, Stages, Migration, Tips & Hints) |
