@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Gruparea fluxurilor",
   "Prop_flows_colorBy": "Colorare fluxuri după",
   "Prop_flows_curvature": "Curbură %",
+  "Prop_flows_dotFlow": "Flux de puncte (Pro): un punct per entitate",
+  "Prop_flows_dotSize": "Dimensiunea punctului (px, 0 = automat)",
   "Prop_flows_fill": "Culoare (fx)",
   "Prop_flows_minWidth": "Lățime minimă bandă (px, 0 = dezactivat)",
   "Prop_flows_opacity": "Opacitate %",

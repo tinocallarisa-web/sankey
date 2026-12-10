@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Zväzkovanie tokov",
   "Prop_flows_colorBy": "Farbiť toky podľa",
   "Prop_flows_curvature": "Zakrivenie %",
+  "Prop_flows_dotFlow": "Tok bodov (Pro): jeden bod na entitu",
+  "Prop_flows_dotSize": "Veľkosť bodu (px, 0 = automaticky)",
   "Prop_flows_fill": "Farba (fx)",
   "Prop_flows_minWidth": "Minimálna šírka pásu (px, 0 = vypnuté)",
   "Prop_flows_opacity": "Nepriehľadnosť %",

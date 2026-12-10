@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Regroupement des flux",
   "Prop_flows_colorBy": "Colorer les flux par",
   "Prop_flows_curvature": "Courbure %",
+  "Prop_flows_dotFlow": "Flux de points (Pro) : un point par entité",
+  "Prop_flows_dotSize": "Taille du point (px, 0 = automatique)",
   "Prop_flows_fill": "Couleur (fx)",
   "Prop_flows_minWidth": "Largeur minimale du ruban (px, 0 = désactivé)",
   "Prop_flows_opacity": "Opacité %",

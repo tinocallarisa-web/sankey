@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "การรวมกลุ่มโฟลว์",
   "Prop_flows_colorBy": "กำหนดสีการไหลตาม",
   "Prop_flows_curvature": "ความโค้ง %",
+  "Prop_flows_dotFlow": "การไหลแบบจุด (Pro): หนึ่งจุดต่อเอนทิตี",
+  "Prop_flows_dotSize": "ขนาดจุด (px, 0 = อัตโนมัติ)",
   "Prop_flows_fill": "สี (fx)",
   "Prop_flows_minWidth": "ความกว้างแถบขั้นต่ำ (px, 0 = ปิด)",
   "Prop_flows_opacity": "ความทึบ %",

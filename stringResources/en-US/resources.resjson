@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Flow bundling",
   "Prop_flows_colorBy": "Color flows by",
   "Prop_flows_curvature": "Curvature %",
+  "Prop_flows_dotFlow": "Dot flow (Pro): one dot per entity",
+  "Prop_flows_dotSize": "Dot size (px, 0 = automatic)",
   "Prop_flows_fill": "Color (fx)",
   "Prop_flows_minWidth": "Minimum ribbon width (px, 0 = off)",
   "Prop_flows_opacity": "Opacity %",

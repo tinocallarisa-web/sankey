@@ -104,6 +104,9 @@ OBJECTS = [
                                            ("off", "Enum_ar_off", "Off"))),
         # Flow bundling (NET05): los flujos que saltan columnas viajan juntos en un haz y se abren al llegar.
         ("bundle", "Flow bundling", E(("off", "Enum_bu_off", "Off"), ("skipped", "Enum_bu_skipped", "Skipped stages"))),
+        # Dot flow (NET10, Pro, SPEC §4): solo en migración; un punto por entidad dentro de su cinta, tope 5.000.
+        ("dotFlow", "Dot flow (Pro): one dot per entity", "bool"),
+        ("dotSize", "Dot size (px, 0 = automatic)", "num"),
     ]),
     # Comparison (Pro, SPEC §7): marca de la comparación al final de cada cinta y cambio en las etiquetas.
     ("comparison", "Comparison (Pro)", [

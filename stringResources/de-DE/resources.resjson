@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Flussbündelung",
   "Prop_flows_colorBy": "Flüsse färben nach",
   "Prop_flows_curvature": "Krümmung %",
+  "Prop_flows_dotFlow": "Punktfluss (Pro): ein Punkt pro Entität",
+  "Prop_flows_dotSize": "Punktgröße (px, 0 = automatisch)",
   "Prop_flows_fill": "Farbe (fx)",
   "Prop_flows_minWidth": "Min. Bandbreite (px, 0 = aus)",
   "Prop_flows_opacity": "Deckkraft %",

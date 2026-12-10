@@ -77,6 +77,11 @@ function isOurPaidPlan(spIdentifier: unknown): boolean {
 const MAX_IDS = 1000;
 /** Small multiples: tope de paneles, y los que enseña la vista previa Pro. Separador del prefijo de panel en las claves. */
 const MAX_PANELS = 36;
+/** Dot flow (SPEC §4, §9): tope de entidades; por encima se apaga y lo dice. */
+const DOT_MAX = 5000;
+/** Un punto de Dot flow: posición, radio, fila representativa de la entidad, cinta y desplazamiento dentro de ella. */
+interface DotHit { x: number; y: number; r: number; rep: number; link: string; off: number; stops: { x: number; y: number }[]; color: string; }
+
 /** Comparison: ancho en px de la marca de comparación al final de cada cinta. */
 const CMP_MARK = 3;
 const PREVIEW_PANELS = 4;
@@ -108,7 +113,7 @@ interface Settings {
     nodeOrder: string; blankStage: string; lockLayout: boolean; savedOrder: string;
     groupMode: string; groupPct: number; groupTopN: number; groupLabel: string; groupRemember: boolean; groupState: string;
     nodeFill: string; nodeWidth: number; nodeGap: number; nodeShape: string;
-    flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number; flowBundle: string;
+    flowColorBy: string; flowFill: string; flowOpacity: number; flowCurv: number; arrows: string; flowMinWidth: number; flowBundle: string; dotFlow: boolean; dotSize: number;
     labels: boolean; labelContent: string; flowLabels: boolean; flowContent: string; headers: boolean;
     labelFontFamily: string; labelFontSize: number; labelBold: boolean; labelColor: string; labelUnits: string; nameBold: boolean; headerBold: boolean;
     statusShow: boolean;
@@ -128,6 +133,8 @@ const DEFAULTS: Settings = {
     nodeFill: "", nodeWidth: 0, nodeGap: 0, nodeShape: "bar",
     // Cintas al 38 % con el color del origen (SPEC §3: 35–40 %).
     flowColorBy: "auto", flowFill: "", flowOpacity: 38, flowCurv: 50, arrows: "auto", flowMinWidth: 0, flowBundle: "off",
+    // Dot flow (Pro): apagado por defecto; solo se dibuja en migración.
+    dotFlow: false, dotSize: 0,
     labels: true, labelContent: "all", flowLabels: true, flowContent: "value", headers: true,
     labelFontFamily: FONT_STACK, labelFontSize: TEXT_DEFAULTS.dataLabel, labelBold: false, labelColor: "", labelUnits: "auto", nameBold: true, headerBold: true,
     // IBCS: ingresos neutros, costes en rojo, resultado en verde (o rojo si es pérdida).
@@ -152,6 +159,7 @@ const PROPS: Record<keyof Settings, [string, string]> = {
     nodeFill: ["nodes", "fill"], nodeWidth: ["nodes", "width"], nodeGap: ["nodes", "gap"], nodeShape: ["nodes", "shape"],
     flowColorBy: ["flows", "colorBy"], flowFill: ["flows", "fill"], flowOpacity: ["flows", "opacity"], flowCurv: ["flows", "curvature"],
     arrows: ["flows", "arrows"], flowMinWidth: ["flows", "minWidth"], flowBundle: ["flows", "bundle"],
+    dotFlow: ["flows", "dotFlow"], dotSize: ["flows", "dotSize"],
     labels: ["labels", "show"], labelContent: ["labels", "content"], flowLabels: ["labels", "flowLabels"], flowContent: ["labels", "flowContent"],
     headers: ["labels", "headers"], labelFontFamily: ["labels", "fontFamily"], labelFontSize: ["labels", "fontSize"], labelBold: ["labels", "bold"],
     labelColor: ["labels", "color"], labelUnits: ["labels", "units"], nameBold: ["labels", "nameBold"], headerBold: ["labels", "headerBold"],
@@ -220,6 +228,46 @@ function hashName(s: string): number {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
     return h >>> 0;
+}
+
+/** Generador pseudoaleatorio con semilla (mulberry32): el mismo nombre da siempre la misma posición de punto. */
+function seeded(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+/** Celda de la rejilla de búsqueda de puntos (px). */
+const DOT_CELL = 12;
+
+/** Punto del borde superior de una cinta en u ∈ [0, 1] del recorrido (mismas cúbicas que ribbonPath). */
+function curveAt(stops: { x: number; y: number }[], curv: number, u: number): { x: number; y: number } {
+    const nseg = stops.length - 1;
+    const k = Math.min(nseg - 1, Math.floor(u * nseg));
+    const t = u * nseg - k;
+    const a = stops[k], b = stops[k + 1];
+    const dx = (b.x - a.x) * curv;
+    const mt = 1 - t;
+    const x = mt * mt * mt * a.x + 3 * mt * mt * t * (a.x + dx) + 3 * mt * t * t * (b.x - dx) + t * t * t * b.x;
+    const y = mt * mt * mt * a.y + 3 * mt * mt * t * a.y + 3 * mt * t * t * b.y + t * t * t * b.y;
+    return { x, y };
+}
+
+/** Línea que recorre la cinta a dy del borde superior (recorrido de un punto de Dot flow). */
+function curveLine(stops: { x: number; y: number }[], curv: number, dy: number): string {
+    const f = (v: number) => v.toFixed(1);
+    let d = `M${f(stops[0].x)},${f(stops[0].y + dy)}`;
+    for (let i = 1; i < stops.length; i++) {
+        const a = stops[i - 1], b = stops[i];
+        const dx = (b.x - a.x) * curv;
+        d += ` C${f(a.x + dx)},${f(a.y + dy)} ${f(b.x - dx)},${f(b.y + dy)} ${f(b.x)},${f(b.y + dy)}`;
+    }
+    return d;
 }
 
 // ─── Color: contraste ─────────────────────────────────────────────────────────
@@ -372,6 +420,17 @@ export class Visual implements IVisual {
     private migrOn = false;
     private migrInfo: MigrOut | null = null;
     private migrIdRow = new Map<string, number>();
+    /** Dot flow (Pro): cinta → filas representativas de sus entidades; nombre de cada entidad; las resaltadas. */
+    private dotLinks: Map<string, number[]> | null = null;
+    private dotEnt = new Map<number, string>();
+    private dotHl: Set<number> | null = null;
+    /** Entidades si Dot flow está pedido pero se pasa del tope (0 = no). */
+    private dotOver = 0;
+    /** Puntos dibujados (coordenadas del SVG) y rejilla para encontrar el punto bajo el ratón. */
+    private dotHits: DotHit[] = [];
+    private dotGrid = new Map<string, DotHit[]>();
+    private dotHoverRep = -1;
+    private dotEntityName = "";
 
     // Licencia
     private isPro = false; // ISPRO_MARKER
@@ -569,6 +628,7 @@ export class Visual implements IVisual {
         if (this.s.groupMode === "field" && this.roleBound("nodeGroup")) out.push({ id: "nodeGroup", label: this.t("Feat_nodeGroup", "group nodes by field") });
         if (this.roleBound("panel")) out.push({ id: "panel", label: this.t("Feat_panel", "small multiples") });
         if (this.roleBound("comparison")) out.push({ id: "comparison", label: this.t("Feat_comparison", "budget or prior period comparison") });
+        if (this.migrOn && this.s.dotFlow) out.push({ id: "dotFlow", label: this.t("Feat_dotFlow", "dot flow (one dot per entity)") });
         return out;
     }
 
@@ -582,6 +642,7 @@ export class Visual implements IVisual {
             s = { ...raw, template: "report" };
         }
         if (s.groupMode === "field") s.groupMode = "off"; // lector Free: todo desplegado (y la nota lo dice)
+        s.dotFlow = false;
         return s;
     }
 
@@ -693,7 +754,7 @@ export class Visual implements IVisual {
     private readData(): void {
         const dv = this.lastDv;
         this.model = null; this.items.clear(); this.idToItems.clear(); this.colors.clear(); this.linkColors.clear(); this.nodeFmt.clear();
-        this.hasData = false; this.emptyReason = ""; this.migrOn = false; this.migrInfo = null; this.colNames = []; this.rowVal = []; this.cmpName = ""; this.cmpLost = { n: 0, sum: 0 }; this.explain = null;
+        this.hasData = false; this.emptyReason = ""; this.migrOn = false; this.migrInfo = null; this.dotLinks = null; this.dotEnt.clear(); this.dotHl = null; this.dotOver = 0; this.colNames = []; this.rowVal = []; this.cmpName = ""; this.cmpLost = { n: 0, sum: 0 }; this.explain = null;
         const cat = dv?.categorical;
         const cats = cat?.categories || [];
         const vcols: DataViewValueColumn[] = cat?.values ? Array.from(cat.values) : [];
@@ -845,6 +906,25 @@ export class Visual implements IVisual {
         }
         this.grp = grp;
         this.model = model;
+        // Dot flow (Pro, SPEC §4): un punto por entidad en la cinta de su estado inicial → final. Por encima del tope se apaga
+        // y la línea de estado lo dice (no se dibuja una muestra: un punto que falta mentiría sobre a quién se sigue).
+        if (mg && s.dotFlow) {
+            if (mg.rep.size > DOT_MAX) this.dotOver = mg.rep.size;
+            else {
+                this.dotLinks = new Map();
+                this.dotEntityName = eCol.source.displayName;
+                for (const l of model.links) {
+                    const reps = l.rows.filter(r => mg.rep.has(r) && this.rowVal[r] > 0);
+                    if (!reps.length) continue;
+                    this.dotLinks.set(l.key, reps);
+                    for (const r of reps) this.dotEnt.set(r, lab(eCol, r));
+                }
+                if (hlOf) {
+                    this.dotHl = new Set();
+                    this.dotEnt.forEach((_, r) => { const h = hlOf(r); if (h !== null && h !== 0) this.dotHl.add(r); });
+                }
+            }
+        }
         if (mg) this.colNames = [mg.firstPeriodRow >= 0 ? lab(pCol, mg.firstPeriodRow) : "", mg.lastPeriodRow >= 0 ? lab(pCol, mg.lastPeriodRow) : ""];
         else if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
         else this.colNames = [srcCol.source.displayName, tgtCol.source.displayName];
@@ -1354,6 +1434,9 @@ export class Visual implements IVisual {
         this.clearSvg();
         this.drawNotes = [];
         this.nWide = 0;
+        this.dotHits = []; this.dotGrid.clear(); this.dotHoverRep = -1;
+        if (this.dotOver) this.drawNotes.push(this.t("UI_DotOver", "Dot flow off (over 5,000 entities):") + " " + this.fmtFull(this.dotOver, "#,0"));
+        else if (this.dotLinks && this.panels.length) this.drawNotes.push(this.t("UI_DotPanels", "Dot flow is not drawn with small multiples."));
         this.svg.setAttribute("width", String(W));
         this.svg.setAttribute("height", String(H));
         // Orden guardado: Custom (arrastre) o Lock layout. Al encender Lock layout se guarda el orden que se ve en ese momento.
@@ -1562,6 +1645,7 @@ export class Visual implements IVisual {
             this.wireItem(grp, "l:" + l.key);
         }
         this.nWide += nWide;
+        if (o.single && this.dotLinks) this.drawDots(flowsG, m, lay, curv, hc);
 
         // ── Nodos ──
         const nodesG = this.el("g", { class: "tcsk-nodes" }, parent);
@@ -1988,6 +2072,100 @@ export class Visual implements IVisual {
     }
 
     /** Marca "Pro preview" común a la cartera: solo editando y sin licencia. */
+    /**
+     * Dot flow (Pro, SPEC §4): cada entidad es un punto dentro de la cinta de su estado inicial → final. La posición sale del
+     * nombre de la entidad (no salta al filtrar ni al redibujar): a lo largo de la cinta entre el 6 % y el 80 % del recorrido
+     * (deja sitio a la etiqueta de flujo y a la marca de comparación junto al destino) y a una altura al azar dentro de su
+     * grosor. Un solo trazado por cinta: es estático como un canvas, pero queda en su capa (debajo de nodos y etiquetas) y la
+     * selección lo atenúa con la cinta. Sin eventos propios: el punto bajo el ratón se busca desde la cinta (dotAt).
+     */
+    private drawDots(flowsG: SVGGElement, m: Model, lay: LayoutOut, curv: number, hc: HC): void {
+        const geom = new Map(lay.links.map(g => [g.key, g] as [string, typeof lay.links[0]]));
+        let area = 0, nDots = 0;
+        this.dotLinks.forEach((reps, k) => {
+            const g = geom.get(k);
+            if (!g || g.back || g.stops.length < 2) return;
+            area += g.th * Math.max(0, g.stops[g.stops.length - 1].x - g.stops[0].x) * 0.74;
+            nDots += reps.length;
+        });
+        if (!nDots) return;
+        const r = this.s.dotSize > 0 ? clamp(this.s.dotSize, 0.5, 8) : clamp(0.32 * Math.sqrt(area / nDots), 0.9, 3.2);
+        const bg = this.pageBg();
+        const fmt = (v: number) => v.toFixed(1);
+        const dotsG = this.el("g", { class: "tcsk-dots", "pointer-events": "none", "aria-hidden": "true" }, flowsG);
+        for (const l of m.links) {
+            const reps = this.dotLinks.get(l.key), g = geom.get(l.key);
+            if (!reps || !g || g.back || g.stops.length < 2) continue;
+            const color = hc.on ? hc.fg : (this.linkColors.get(l.key) || "#605E5C");
+            // Cinta más fina que el punto: el punto conserva su tamaño y va centrado (cada entidad tiene que verse).
+            const rr = r;
+            let dOn = "", dOff = "";
+            for (const rep of reps) {
+                const rnd = seeded(hashName(this.dotEnt.get(rep) || String(rep)));
+                const p = curveAt(g.stops, curv, 0.06 + 0.74 * rnd());
+                const room = g.th - 2 * rr;
+                const off = room > 0 ? rr + rnd() * room : g.th / 2;
+                const x = p.x, y = p.y + off;
+                const d = `M${fmt(x - rr)},${fmt(y)}a${fmt(rr)},${fmt(rr)} 0 1,0 ${fmt(2 * rr)},0a${fmt(rr)},${fmt(rr)} 0 1,0 ${fmt(-2 * rr)},0`;
+                if (this.dotHl && !this.dotHl.has(rep)) dOff += d; else dOn += d;
+                const hit: DotHit = { x, y, r: rr, rep, link: l.key, off, stops: g.stops, color };
+                this.dotHits.push(hit);
+                const ck = Math.floor(x / DOT_CELL) + "," + Math.floor(y / DOT_CELL);
+                const cell = this.dotGrid.get(ck);
+                if (cell) cell.push(hit); else this.dotGrid.set(ck, [hit]);
+            }
+            const lg = this.el("g", { "data-dots": "l:" + l.key, class: "tcsk-dotset" }, dotsG);
+            const stroke = rr >= 1.5 && !hc.on ? { stroke: bg, "stroke-width": 0.5 } : {};
+            if (dOff) this.el("path", { d: dOff, fill: color, "fill-opacity": 0.25, ...stroke }, lg);
+            if (dOn) this.el("path", { d: dOn, fill: color, "fill-opacity": hc.on ? 1 : 0.9, ...stroke }, lg);
+        }
+    }
+
+    /** Punto de Dot flow bajo el ratón (coordenadas de pantalla), o null. Busca en la celda y sus vecinas. */
+    private dotAt(cx: number, cy: number): DotHit | null {
+        if (!this.dotHits.length) return null;
+        const rc = this.svg.getBoundingClientRect();
+        const x = cx - rc.left, y = cy - rc.top;
+        const gx = Math.floor(x / DOT_CELL), gy = Math.floor(y / DOT_CELL);
+        let best: DotHit | null = null, bd = Infinity;
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+            const cell = this.dotGrid.get((gx + i) + "," + (gy + j));
+            if (!cell) continue;
+            for (const h of cell) {
+                const d = Math.hypot(h.x - x, h.y - y);
+                if (d <= h.r + 2.5 && d < bd) { bd = d; best = h; }
+            }
+        }
+        return best;
+    }
+
+    /** Punto bajo el ratón: se marca con un anillo y su recorrido por la cinta; tooltip con la entidad. Null lo quita. */
+    private dotHover(h: DotHit | null, cx = 0, cy = 0): boolean {
+        if (!h) {
+            if (this.dotHoverRep >= 0) { this.svg.querySelectorAll(".tcsk-dothover").forEach(e => e.parentNode.removeChild(e)); this.dotHoverRep = -1; }
+            return false;
+        }
+        if (this.dotHoverRep !== h.rep) {
+            this.svg.querySelectorAll(".tcsk-dothover").forEach(e => e.parentNode.removeChild(e));
+            this.dotHoverRep = h.rep;
+            const hc = this.hc();
+            const ink = hc.on ? hc.fg : this.inkMain();
+            const s = this.effective();
+            const curv = clamp(s.flowCurv, 0, 100) / 100 * 0.5 + 0.05;
+            const g = this.el("g", { class: "tcsk-dothover", "pointer-events": "none" }, this.svg);
+            this.el("path", { d: curveLine(h.stops, curv, h.off), fill: "none", stroke: ink, "stroke-width": 1.5, "stroke-opacity": 0.8, "stroke-linecap": "round" }, g);
+            this.el("circle", { cx: h.x.toFixed(1), cy: h.y.toFixed(1), r: (h.r + 2).toFixed(1), fill: h.color, stroke: ink, "stroke-width": 1.5 }, g);
+        }
+        const m = this.model;
+        const l = m?.links.find(x => x.key === h.link);
+        const items: powerbi.extensibility.VisualTooltipDataItem[] = [];
+        items.push({ displayName: this.dotEntityName || this.t("UI_Entity", "Entity"), value: this.dotEnt.get(h.rep) || "", color: h.color } as any);
+        if (l) items.push({ displayName: this.t("UI_Flow", "Flow"), value: this.joinFlow([m.byKey.get(l.s).name, m.byKey.get(l.t).name]) });
+        items.push({ displayName: this.measureName, value: this.fmtFull(this.rowVal[h.rep], this.valueFormat) });
+        this.host.tooltipService.show({ dataItems: items, identities: [], coordinates: [cx, cy], isTouchEvent: false });
+        return true;
+    }
+
     private renderWatermark(W: number, H: number): void {
         const wanted = this.isPreview() ? this.attemptedPro() : [];
         const hc = this.hc();
@@ -2022,9 +2200,14 @@ export class Visual implements IVisual {
             if (!this.canInteract) return;
             this.selectionManager.showContextMenu(this.menuId(this.items.get(key)), { x: e.clientX, y: e.clientY });
         });
-        g.addEventListener("mousemove", (e) => { if (!this.dragging) this.showTooltip(key, e.clientX, e.clientY); });
+        g.addEventListener("mousemove", (e) => {
+            if (this.dragging) return;
+            // Dot flow: sobre un punto, la entidad; fuera de los puntos, la cinta como siempre.
+            if (key.startsWith("l:") && this.dotHover(this.dotAt(e.clientX, e.clientY), e.clientX, e.clientY)) return;
+            this.showTooltip(key, e.clientX, e.clientY);
+        });
         g.addEventListener("mouseenter", () => { if (!this.dragging) this.setHover(key); });
-        g.addEventListener("mouseleave", () => { this.host.tooltipService.hide({ immediately: false, isTouchEvent: false }); this.setHover(null); });
+        g.addEventListener("mouseleave", () => { this.host.tooltipService.hide({ immediately: false, isTouchEvent: false }); this.dotHover(null); this.setHover(null); });
         if (key.startsWith("n:")) {
             g.addEventListener("focus", () => {
                 const r = g.getBoundingClientRect();
@@ -2294,6 +2477,12 @@ export class Visual implements IVisual {
                 this.el("path", { d: ribbonPath(g.stops, g.th, curv, frac), fill: color, "fill-opacity": Math.max(op, 0.8), "pointer-events": "none", class: "tcsk-trace" }, flowsG);
             }
         });
+        // Dot flow: los puntos encima del rastro; los de las cintas fuera del recorrido, atenuados.
+        const dotsG = flowsG?.querySelector(".tcsk-dots");
+        if (dotsG) {
+            flowsG.appendChild(dotsG);
+            dotsG.querySelectorAll<SVGGElement>("g.tcsk-dotset").forEach(d => d.setAttribute("opacity", part.has((d.getAttribute("data-dots") || "").slice(2)) ? "1" : "0.2"));
+        }
         this.retint();
     }
 
@@ -2378,6 +2567,7 @@ export class Visual implements IVisual {
                 rib.setAttribute(attr, String(on ? base : base * 0.3));
             });
             g.setAttribute("opacity", on ? "1" : "0.6");
+            this.svg.querySelector(`g.tcsk-dotset[data-dots="${CSS.escape(k)}"]`)?.setAttribute("opacity", on ? "1" : "0.25");
         });
         this.retint();
         const all = this.svg.querySelectorAll<SVGGElement>("g.tcsk-node");
@@ -2938,6 +3128,9 @@ export class Visual implements IVisual {
                 num("flows", "minWidth", "Minimum ribbon width (px, 0 = off)", s.flowMinWidth),
                 dd("flows", "arrows", "Directional arrows", s.arrows, [["auto", "Enum_ar_auto", "Auto (returns and loops)"], ["always", "Enum_ar_always", "Always"], ["off", "Enum_ar_off", "Off"]]),
                 dd("flows", "bundle", "Flow bundling", s.flowBundle, [["off", "Enum_bu_off", "Off"], ["skipped", "Enum_bu_skipped", "Skipped stages"]]),
+                // Dot flow solo tiene sentido en migración: fuera de ese modo no se ofrece.
+                ...(this.migrOn ? [tog("flows", "dotFlow", "Dot flow (Pro): one dot per entity", s.dotFlow),
+                    num("flows", "dotSize", "Dot size (px, 0 = automatic)", s.dotSize)] : []),
             ]),
             card("comparison", "Comparison (Pro)", [
                 tog("comparison", "ghost", "Comparison mark on ribbons", s.cmpGhost),

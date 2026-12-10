@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Fluxuen multzokatzea",
   "Prop_flows_colorBy": "Koloreztatu fluxuak honen arabera",
   "Prop_flows_curvature": "Kurbadura %",
+  "Prop_flows_dotFlow": "Puntu-fluxua (Pro): puntu bat entitate bakoitzeko",
+  "Prop_flows_dotSize": "Puntuaren tamaina (px, 0 = automatikoa)",
   "Prop_flows_fill": "Kolorea (fx)",
   "Prop_flows_minWidth": "Zintaren gutxieneko zabalera (px, 0 = desaktibatuta)",
   "Prop_flows_opacity": "Opakutasuna %",

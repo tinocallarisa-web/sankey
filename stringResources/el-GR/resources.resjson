@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Ομαδοποίηση ροών",
   "Prop_flows_colorBy": "Χρωματισμός ροών κατά",
   "Prop_flows_curvature": "Καμπυλότητα %",
+  "Prop_flows_dotFlow": "Ροή κουκκίδων (Pro): μία κουκκίδα ανά οντότητα",
+  "Prop_flows_dotSize": "Μέγεθος κουκκίδας (px, 0 = αυτόματα)",
   "Prop_flows_fill": "Χρώμα (fx)",
   "Prop_flows_minWidth": "Ελάχιστο πλάτος ταινίας (px, 0 = ανενεργό)",
   "Prop_flows_opacity": "Αδιαφάνεια %",

@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Bunting av strømmer",
   "Prop_flows_colorBy": "Fargelegg flyter etter",
   "Prop_flows_curvature": "Kurvatur %",
+  "Prop_flows_dotFlow": "Punktflyt (Pro): ett punkt per enhet",
+  "Prop_flows_dotSize": "Punktstørrelse (px, 0 = automatisk)",
   "Prop_flows_fill": "Farge (fx)",
   "Prop_flows_minWidth": "Min. båndbredde (px, 0 = av)",
   "Prop_flows_opacity": "Ugjennomsiktighet %",

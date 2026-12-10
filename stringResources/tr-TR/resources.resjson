@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Akış demetleme",
   "Prop_flows_colorBy": "Akışları renklendirme ölçütü",
   "Prop_flows_curvature": "Eğrilik %",
+  "Prop_flows_dotFlow": "Nokta akışı (Pro): varlık başına bir nokta",
+  "Prop_flows_dotSize": "Nokta boyutu (px, 0 = otomatik)",
   "Prop_flows_fill": "Renk (fx)",
   "Prop_flows_minWidth": "En küçük şerit genişliği (px, 0 = kapalı)",
   "Prop_flows_opacity": "Opaklık %",

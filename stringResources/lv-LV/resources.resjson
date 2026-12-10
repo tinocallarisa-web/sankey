@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Plūsmu grupēšana",
   "Prop_flows_colorBy": "Plūsmu krāsa pēc",
   "Prop_flows_curvature": "Izliekums %",
+  "Prop_flows_dotFlow": "Punktu plūsma (Pro): viens punkts katrai entītijai",
+  "Prop_flows_dotSize": "Punkta izmērs (px, 0 = automātiski)",
   "Prop_flows_fill": "Krāsa (fx)",
   "Prop_flows_minWidth": "Minimālais lentes platums (px, 0 = izslēgts)",
   "Prop_flows_opacity": "Necaurredzamība %",

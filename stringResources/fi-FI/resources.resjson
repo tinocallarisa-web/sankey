@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Virtojen niputus",
   "Prop_flows_colorBy": "Virtojen väritys",
   "Prop_flows_curvature": "Kaarevuus %",
+  "Prop_flows_dotFlow": "Pistevirta (Pro): yksi piste entiteettiä kohden",
+  "Prop_flows_dotSize": "Pisteen koko (px, 0 = automaattinen)",
   "Prop_flows_fill": "Väri (fx)",
   "Prop_flows_minWidth": "Nauhan vähimmäisleveys (px, 0 = ei)",
   "Prop_flows_opacity": "Peittävyys %",

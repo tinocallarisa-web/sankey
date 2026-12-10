@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Folyamok kötegelése",
   "Prop_flows_colorBy": "Folyamok színezése eszerint",
   "Prop_flows_curvature": "Görbület %",
+  "Prop_flows_dotFlow": "Pontfolyam (Pro): entitásonként egy pont",
+  "Prop_flows_dotSize": "Pontméret (px, 0 = automatikus)",
   "Prop_flows_fill": "Szín (fx)",
   "Prop_flows_minWidth": "Minimális szalagszélesség (px, 0 = ki)",
   "Prop_flows_opacity": "Átlátszatlanság %",

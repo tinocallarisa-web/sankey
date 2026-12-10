@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Združevanje tokov",
   "Prop_flows_colorBy": "Obarvaj tokove po",
   "Prop_flows_curvature": "Ukrivljenost %",
+  "Prop_flows_dotFlow": "Tok točk (Pro): ena točka na entiteto",
+  "Prop_flows_dotSize": "Velikost točke (px, 0 = samodejno)",
   "Prop_flows_fill": "Barva (fx)",
   "Prop_flows_minWidth": "Najmanjša širina traku (px, 0 = izklopljeno)",
   "Prop_flows_opacity": "Neprosojnost %",

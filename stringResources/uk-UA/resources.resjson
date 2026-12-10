@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Групування потоків",
   "Prop_flows_colorBy": "Колір потоків за",
   "Prop_flows_curvature": "Кривизна %",
+  "Prop_flows_dotFlow": "Потік точок (Pro): одна точка на сутність",
+  "Prop_flows_dotSize": "Розмір точки (px, 0 = автоматично)",
   "Prop_flows_fill": "Колір (fx)",
   "Prop_flows_minWidth": "Мінімальна ширина стрічки (px, 0 = вимк.)",
   "Prop_flows_opacity": "Непрозорість %",

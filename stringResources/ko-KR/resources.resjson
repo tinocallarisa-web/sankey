@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "흐름 묶기",
   "Prop_flows_colorBy": "흐름 색 기준",
   "Prop_flows_curvature": "곡률 %",
+  "Prop_flows_dotFlow": "점 흐름(Pro): 엔터티당 점 하나",
+  "Prop_flows_dotSize": "점 크기(px, 0 = 자동)",
   "Prop_flows_fill": "색(fx)",
   "Prop_flows_minWidth": "최소 리본 너비(px, 0 = 끄기)",
   "Prop_flows_opacity": "불투명도 %",

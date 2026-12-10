@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "تجميع التدفقات",
   "Prop_flows_colorBy": "تلوين التدفقات حسب",
   "Prop_flows_curvature": "الانحناء %",
+  "Prop_flows_dotFlow": "تدفق النقاط (Pro): نقطة لكل كيان",
+  "Prop_flows_dotSize": "حجم النقطة (بكسل، 0 = تلقائي)",
   "Prop_flows_fill": "اللون (fx)",
   "Prop_flows_minWidth": "الحد الأدنى لعرض الشريط (px، 0 = إيقاف)",
   "Prop_flows_opacity": "العتامة %",

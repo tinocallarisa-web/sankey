@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Bundtning af strømme",
   "Prop_flows_colorBy": "Farvelæg flows efter",
   "Prop_flows_curvature": "Krumning %",
+  "Prop_flows_dotFlow": "Punktflow (Pro): ét punkt pr. enhed",
+  "Prop_flows_dotSize": "Punktstørrelse (px, 0 = automatisk)",
   "Prop_flows_fill": "Farve (fx)",
   "Prop_flows_minWidth": "Min. båndbredde (px, 0 = fra)",
   "Prop_flows_opacity": "Uigennemsigtighed %",

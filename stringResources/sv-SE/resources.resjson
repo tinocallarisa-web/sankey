@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Buntning av flöden",
   "Prop_flows_colorBy": "Färglägg flöden efter",
   "Prop_flows_curvature": "Krökning %",
+  "Prop_flows_dotFlow": "Punktflöde (Pro): en punkt per entitet",
+  "Prop_flows_dotSize": "Punktstorlek (px, 0 = automatisk)",
   "Prop_flows_fill": "Färg (fx)",
   "Prop_flows_minWidth": "Min. bandbredd (px, 0 = av)",
   "Prop_flows_opacity": "Opacitet %",

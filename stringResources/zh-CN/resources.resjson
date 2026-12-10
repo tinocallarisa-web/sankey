@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "流捆绑",
   "Prop_flows_colorBy": "流的着色依据",
   "Prop_flows_curvature": "曲率 %",
+  "Prop_flows_dotFlow": "点流 (Pro): 每个实体一个点",
+  "Prop_flows_dotSize": "点大小 (px，0 = 自动)",
   "Prop_flows_fill": "颜色 (fx)",
   "Prop_flows_minWidth": "最小条带宽度 (px，0 = 关)",
   "Prop_flows_opacity": "不透明度 %",

@@ -227,6 +227,49 @@ async def run(b):
     _, cabs = await scene(b, "migracion_fecha_iso", dd, 1200, 700, lic, extra=cab)
     check("migración: periodo fecha en texto ISO se escribe como fecha", cabs and not any("T00" in c or "Z " in c for c in cabs) and any("2025" in c for c in cabs), str(cabs[:3]))
 
+    # ── Dot flow (NET10, Pro): un punto por entidad dentro de su cinta; hover = la entidad; tope 5.000 ──
+    DOTS = """() => { const ps = Array.from(document.querySelectorAll('.tcsk-dots path')); return {
+        n: ps.reduce((t, p) => t + ((p.getAttribute('d') || '').match(/M/g) || []).length, 0),
+        inFlows: !!document.querySelector('.tcsk-flows .tcsk-dots'),
+        note: (document.querySelector('.tcsk-note') || {}).textContent || '' }; }"""
+    ents = int(MG["Cliente"].nunique())
+    async def puntos(pg):
+        r = await pg.evaluate(DOTS)
+        # Pasar el ratón por el centro del primer punto de la primera cinta: tooltip con el cliente y recorrido marcado.
+        xy = await pg.evaluate("""() => { const p = document.querySelector('.tcsk-dots path'); const m = /M([\\d.]+),([\\d.]+)a([\\d.]+)/.exec(p.getAttribute('d'));
+            const rc = document.querySelector('svg').getBoundingClientRect(); return [rc.left + Number(m[1]) + Number(m[3]), rc.top + Number(m[2])]; }""")
+        await pg.evaluate("() => { __tips.length = 0; }")
+        await pg.mouse.move(xy[0], xy[1])
+        await pg.wait_for_timeout(80)
+        r["tip"] = await pg.evaluate("() => __tips.length ? __tips[__tips.length - 1].map(i => i.displayName + '=' + i.value) : []")
+        r["ring"] = await pg.evaluate("() => document.querySelectorAll('.tcsk-dothover circle').length")
+        await pg.mouse.move(5, 5)
+        await pg.wait_for_timeout(50)
+        r["ringAfter"] = await pg.evaluate("() => document.querySelectorAll('.tcsk-dothover').length")
+        return r
+    if MODE != "free":
+        _, r = await scene(b, "migracion_dotflow", d_mig(objects={"flows": {"dotFlow": True}}), 1200, 700, lic, extra=puntos)
+        check(f"dot flow: un punto por entidad ({ents}) en la capa de cintas", r["n"] == ents and r["inFlows"], str({k: r[k] for k in ("n", "inFlows")}))
+        check("dot flow: hover en un punto da el cliente y marca su recorrido; al salir se quita",
+              any(t.startswith("Cliente=C") for t in r["tip"]) and r["ring"] == 1 and r["ringAfter"] == 0, str(r["tip"]) + f" ring={r['ring']}/{r['ringAfter']}")
+        _, r1 = await scene(b, "migracion_dotflow_300x200", d_mig(objects={"flows": {"dotFlow": True}}), 300, 200, lic, extra=lambda pg: pg.evaluate(DOTS))
+        check("dot flow a 300×200: también dibuja todos los puntos", r1["n"] == ents, str(r1["n"]))
+        # Determinista: misma posición en dos dibujos (sale del nombre de la entidad).
+        d1 = await scene(b, "migracion_dotflow_bis", d_mig(objects={"flows": {"dotFlow": True}}), 1200, 700, lic,
+                         extra=lambda pg: pg.evaluate("() => Array.from(document.querySelectorAll('.tcsk-dots path')).map(p => p.getAttribute('d')).join('|')"))
+        d2 = await scene(b, "migracion_dotflow_bis2", d_mig(objects={"flows": {"dotFlow": True}}), 1200, 700, lic,
+                         extra=lambda pg: pg.evaluate("() => Array.from(document.querySelectorAll('.tcsk-dots path')).map(p => p.getAttribute('d')).join('|')"))
+        check("dot flow: los puntos no se mueven entre dibujos", d1[1] == d2[1] and len(d1[1]) > 100, str(len(d1[1])))
+        # Tope: más de 5.000 entidades → apagado y la línea de estado lo dice.
+        MGB = pd.read_csv(os.path.join(os.path.dirname(ROOT), "..", "test_visuales", "sankey", "migracion_600k.csv"), nrows=72000)
+        MGB["Clientes"] = 1
+        db = dv(MGB, [("Cliente", "entity"), ("Mes", "period"), ("Segmento", "state")], "Clientes", objects={"flows": {"dotFlow": True}})
+        nt, r2 = await scene(b, "migracion_dotflow_tope", db, 1200, 700, lic, extra=lambda pg: pg.evaluate(DOTS))
+        check(f"dot flow: con {MGB['Cliente'].nunique()} entidades se apaga y lo dice", r2["n"] == 0 and "5,000" in nt, nt)
+    else:
+        _, r = await scene(b, "free_dotflow_lectura", d_mig(objects={"flows": {"dotFlow": True}}), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(DOTS))
+        check("free en lectura: Dot flow no se dibuja", r["n"] == 0, str(r))
+
     # ── Hito 1: orden guardado, arrastre, ancho mínimo y color por etapa ──
     COL0 = """() => Array.from(document.querySelectorAll("g.tcsk-node[data-ci='0']")).sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y).map(g => g.getAttribute('aria-label').split(',')[0])"""
     SAVED = "() => __persist.map(c => c.merge[0].properties.saved).filter(Boolean)"

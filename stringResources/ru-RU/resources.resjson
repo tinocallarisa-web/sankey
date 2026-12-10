@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Группировка потоков",
   "Prop_flows_colorBy": "Цвет потоков по",
   "Prop_flows_curvature": "Кривизна %",
+  "Prop_flows_dotFlow": "Поток точек (Pro): одна точка на сущность",
+  "Prop_flows_dotSize": "Размер точки (px, 0 = автоматически)",
   "Prop_flows_fill": "Цвет (fx)",
   "Prop_flows_minWidth": "Минимальная ширина ленты (px, 0 = выкл.)",
   "Prop_flows_opacity": "Непрозрачность %",

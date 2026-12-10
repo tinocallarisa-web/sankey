@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Agrupación de flujos",
   "Prop_flows_colorBy": "Colorear los flujos por",
   "Prop_flows_curvature": "Curvatura %",
+  "Prop_flows_dotFlow": "Flujo de puntos (Pro): un punto por entidad",
+  "Prop_flows_dotSize": "Tamaño del punto (px, 0 = automático)",
   "Prop_flows_fill": "Color (fx)",
   "Prop_flows_minWidth": "Ancho mínimo de la cinta (px, 0 = desactivado)",
   "Prop_flows_opacity": "Opacidad %",

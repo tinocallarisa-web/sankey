@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "איגוד זרימות",
   "Prop_flows_colorBy": "צבע זרימות לפי",
   "Prop_flows_curvature": "עקמומיות %",
+  "Prop_flows_dotFlow": "זרימת נקודות (Pro): נקודה אחת לכל ישות",
+  "Prop_flows_dotSize": "גודל נקודה (px, 0 = אוטומטי)",
   "Prop_flows_fill": "צבע (fx)",
   "Prop_flows_minWidth": "רוחב רצועה מינימלי (px, 0 = כבוי)",
   "Prop_flows_opacity": "אטימות %",

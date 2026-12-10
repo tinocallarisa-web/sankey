@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Pengelompokan aliran",
   "Prop_flows_colorBy": "Warnai alur menurut",
   "Prop_flows_curvature": "Kelengkungan %",
+  "Prop_flows_dotFlow": "Aliran titik (Pro): satu titik per entitas",
+  "Prop_flows_dotSize": "Ukuran titik (px, 0 = otomatis)",
   "Prop_flows_fill": "Warna (fx)",
   "Prop_flows_minWidth": "Lebar pita minimum (px, 0 = nonaktif)",
   "Prop_flows_opacity": "Opasitas %",

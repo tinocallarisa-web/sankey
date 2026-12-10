@@ -673,6 +673,20 @@
               }
             ]
           }
+        },
+        "dotFlow": {
+          "displayName": "Dot flow (Pro): one dot per entity",
+          "displayNameKey": "Prop_flows_dotFlow",
+          "type": {
+            "bool": true
+          }
+        },
+        "dotSize": {
+          "displayName": "Dot size (px, 0 = automatic)",
+          "displayNameKey": "Prop_flows_dotSize",
+          "type": {
+            "numeric": true
+          }
         }
       }
     },

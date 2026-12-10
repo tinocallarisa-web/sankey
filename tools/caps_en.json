@@ -86,6 +86,8 @@
   "Prop_flows_bundle": "Flow bundling",
   "Enum_bu_off": "Off",
   "Enum_bu_skipped": "Skipped stages",
+  "Prop_flows_dotFlow": "Dot flow (Pro): one dot per entity",
+  "Prop_flows_dotSize": "Dot size (px, 0 = automatic)",
   "Obj_comparison": "Comparison (Pro)",
   "Prop_comparison_ghost": "Comparison mark on ribbons",
   "Prop_comparison_labels": "Change in labels",

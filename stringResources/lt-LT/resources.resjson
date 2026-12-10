@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Srautų grupavimas",
   "Prop_flows_colorBy": "Srautų spalva pagal",
   "Prop_flows_curvature": "Kreivumas %",
+  "Prop_flows_dotFlow": "Taškų srautas (Pro): vienas taškas kiekvienam objektui",
+  "Prop_flows_dotSize": "Taško dydis (px, 0 = automatiškai)",
   "Prop_flows_fill": "Spalva (fx)",
   "Prop_flows_minWidth": "Mažiausias juostos plotis (px, 0 = išjungta)",
   "Prop_flows_opacity": "Nepermatomumas %",

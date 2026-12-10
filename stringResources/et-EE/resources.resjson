@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Voogude koondamine",
   "Prop_flows_colorBy": "Voogude värv",
   "Prop_flows_curvature": "Kõverus %",
+  "Prop_flows_dotFlow": "Punktvoog (Pro): üks punkt olemi kohta",
+  "Prop_flows_dotSize": "Punkti suurus (px, 0 = automaatne)",
   "Prop_flows_fill": "Värv (fx)",
   "Prop_flows_minWidth": "Lindi minimaalne laius (px, 0 = väljas)",
   "Prop_flows_opacity": "Läbipaistmatus %",

@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "प्रवाह बंडलिंग",
   "Prop_flows_colorBy": "प्रवाहों को इसके अनुसार रंगें",
   "Prop_flows_curvature": "वक्रता %",
+  "Prop_flows_dotFlow": "डॉट फ़्लो (Pro): प्रति इकाई एक बिंदु",
+  "Prop_flows_dotSize": "बिंदु का आकार (px, 0 = स्वचालित)",
   "Prop_flows_fill": "रंग (fx)",
   "Prop_flows_minWidth": "न्यूनतम रिबन चौड़ाई (px, 0 = बंद)",
   "Prop_flows_opacity": "अपारदर्शिता %",

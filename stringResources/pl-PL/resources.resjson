@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "Grupowanie przepływów",
   "Prop_flows_colorBy": "Koloruj przepływy według",
   "Prop_flows_curvature": "Krzywizna %",
+  "Prop_flows_dotFlow": "Przepływ punktów (Pro): jeden punkt na jednostkę",
+  "Prop_flows_dotSize": "Rozmiar punktu (px, 0 = automatycznie)",
   "Prop_flows_fill": "Kolor (fx)",
   "Prop_flows_minWidth": "Min. szerokość wstęgi (px, 0 = wył.)",
   "Prop_flows_opacity": "Nieprzezroczystość %",

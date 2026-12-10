@@ -84,6 +84,8 @@
   "Prop_flows_bundle": "フローのバンドル",
   "Prop_flows_colorBy": "フローの色分け",
   "Prop_flows_curvature": "曲率 %",
+  "Prop_flows_dotFlow": "ドット フロー (Pro): エンティティごとに 1 つの点",
+  "Prop_flows_dotSize": "点のサイズ (px、0 = 自動)",
   "Prop_flows_fill": "色 (fx)",
   "Prop_flows_minWidth": "リボンの最小幅 (px、0 = オフ)",
   "Prop_flows_opacity": "不透明度 %",
