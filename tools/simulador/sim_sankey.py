@@ -226,6 +226,11 @@ async def run(b):
     async def cab(pg): return await pg.evaluate("() => Array.from(document.querySelectorAll('svg text')).map(t => t.textContent).filter(t => t.includes('200'))")
     _, cabs = await scene(b, "migracion_fecha_iso", dd, 1200, 700, lic, extra=cab)
     check("migración: periodo fecha en texto ISO se escribe como fecha", cabs and not any("T00" in c or "Z " in c for c in cabs) and any("2025" in c for c in cabs), str(cabs[:3]))
+    # Formato largo del modelo (Desktop 10-12: «Wednesday, January 01, 2025»): el visual lo acorta a «Jan 2025».
+    mc["source"]["format"] = "dddd, MMMM dd, yyyy"
+    _, cabs2 = await scene(b, "migracion_fecha_larga", dd, 1200, 700, lic, extra=cab)
+    check("migración: cabecera de fecha corta aunque el modelo use fecha larga", any(c.startswith("Jan 2025") for c in cabs2) and any(c.startswith("Dec 2025") for c in cabs2)
+          and not any("day" in c for c in cabs2), str(cabs2[:3]))
 
     # ── Dot flow (NET10, Pro): un punto por entidad dentro de su cinta; hover = la entidad; tope 5.000 ──
     DOTS = """() => { const ps = Array.from(document.querySelectorAll('.tcsk-dots path')); return {

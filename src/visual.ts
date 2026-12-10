@@ -742,6 +742,30 @@ export class Visual implements IVisual {
         return String(v);
     }
 
+    /**
+     * Cabecera de periodo en migración: con fechas la acorta el visual (decisión de Tino 10-12: «Wednesday, January 01, 2025»
+     * con el formato largo del modelo no cabía). La precisión sale de todos los periodos: todos día 1 de enero → «2025»; todos
+     * día 1 → «ene 2025»; si no, fecha corta numérica. Las fechas a medianoche UTC (Desktop las manda en texto ISO con «Z»)
+     * se leen en UTC para que en España no pase a ser la 01:00 ni en América el día anterior. Sin fechas, la etiqueta normal.
+     */
+    private periodHeader(col: DataViewCategoryColumn, row: number, n: number): string {
+        const d0 = asDate(col, col.values[row]);
+        if (!(d0 instanceof Date)) return this.label(col, col.values[row]);
+        let utc = true, day1 = true, jan = true;
+        for (let i = 0; i < n; i++) {
+            const d = asDate(col, col.values[i]);
+            if (!(d instanceof Date) || isNaN(d.getTime())) continue;
+            if (utc && (d.getUTCHours() || d.getUTCMinutes())) utc = false;
+            if (!utc && !(d.getHours() === 0 && d.getMinutes() === 0)) { utc = false; }
+            const dd = utc ? d.getUTCDate() : d.getDate(), mm = utc ? d.getUTCMonth() : d.getMonth();
+            if (dd !== 1) { day1 = false; jan = false; break; }
+            if (mm !== 0) jan = false;
+        }
+        const opt: Intl.DateTimeFormatOptions = jan ? { year: "numeric" } : day1 ? { month: "short", year: "numeric" } : { year: "numeric", month: "2-digit", day: "2-digit" };
+        if (utc) opt.timeZone = "UTC";
+        try { return new Intl.DateTimeFormat(this.culture, opt).format(d0); } catch { return this.label(col, col.values[row]); }
+    }
+
     private rowFormat(col: { objects?: powerbi.DataViewObjects[] } | undefined, i: number): string | undefined {
         const f = (col?.objects?.[i] as any)?.general?.formatString;
         return typeof f === "string" && f ? f : undefined;
@@ -938,7 +962,7 @@ export class Visual implements IVisual {
                 }
             }
         }
-        if (mg) this.colNames = [mg.firstPeriodRow >= 0 ? lab(pCol, mg.firstPeriodRow) : "", mg.lastPeriodRow >= 0 ? lab(pCol, mg.lastPeriodRow) : ""];
+        if (mg) this.colNames = [mg.firstPeriodRow, mg.lastPeriodRow].map(r => (r < 0 ? "" : this.periodHeader(pCol, r, n)));
         else if (this.mode === "stages") this.colNames = stageCols.map(c => c.source.displayName);
         else this.colNames = [srcCol.source.displayName, tgtCol.source.displayName];
 
