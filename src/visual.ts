@@ -258,6 +258,19 @@ function curveAt(stops: { x: number; y: number }[], curv: number, u: number): { 
     return { x, y };
 }
 
+/** Punto del borde superior de una cinta en la x dada (busca el tramo y resuelve la cúbica por bisección). */
+function curveAtX(stops: { x: number; y: number }[], curv: number, x: number): { x: number; y: number } {
+    const nseg = stops.length - 1;
+    let k = 0;
+    while (k < nseg - 1 && x > stops[k + 1].x) k++;
+    let lo = k / nseg, hi = (k + 1) / nseg;
+    for (let i = 0; i < 24; i++) {
+        const mid = (lo + hi) / 2;
+        if (curveAt(stops, curv, mid).x < x) lo = mid; else hi = mid;
+    }
+    return curveAt(stops, curv, (lo + hi) / 2);
+}
+
 /** Línea que recorre la cinta a dy del borde superior (recorrido de un punto de Dot flow). */
 function curveLine(stops: { x: number; y: number }[], curv: number, dy: number): string {
     const f = (v: number) => v.toFixed(1);
@@ -2074,9 +2087,8 @@ export class Visual implements IVisual {
     /** Marca "Pro preview" común a la cartera: solo editando y sin licencia. */
     /**
      * Dot flow (Pro, SPEC §4): cada entidad es un punto dentro de la cinta de su estado inicial → final. La posición sale del
-     * nombre de la entidad (no salta al filtrar ni al redibujar): a lo largo de la cinta entre el 6 % y el 80 % del recorrido
-     * (deja sitio a la etiqueta de flujo y a la marca de comparación junto al destino) y a una altura al azar dentro de su
-     * grosor. Un solo trazado por cinta: es estático como un canvas, pero queda en su capa (debajo de nodos y etiquetas) y la
+     * nombre de la entidad (no salta al filtrar ni al redibujar): repartido en horizontal por toda la cinta menos el hueco de
+     * la etiqueta de flujo junto al destino, y a una altura al azar dentro de su grosor. Un solo trazado por cinta: es estático como un canvas, pero queda en su capa (debajo de nodos y etiquetas) y la
      * selección lo atenúa con la cinta. Sin eventos propios: el punto bajo el ratón se busca desde la cinta (dotAt).
      */
     private drawDots(flowsG: SVGGElement, m: Model, lay: LayoutOut, curv: number, hc: HC): void {
@@ -2093,6 +2105,9 @@ export class Visual implements IVisual {
         const bg = this.pageBg();
         const fmt = (v: number) => v.toFixed(1);
         const dotsG = this.el("g", { class: "tcsk-dots", "pointer-events": "none", "aria-hidden": "true" }, flowsG);
+        // Reparto uniforme en horizontal por toda la cinta; junto al destino solo se deja el hueco de la etiqueta de flujo
+        // (prueba Desktop 10-12: cortar al 80 % dejaba un muro vertical de puntos).
+        const endPad = (this.s.flowLabels ? Math.ceil(this.tw("0000", this.fz(this.s.labelFontSize), this.fam(this.s.labelFontFamily), this.s.labelBold)) + 12 : 6) + r;
         for (const l of m.links) {
             const reps = this.dotLinks.get(l.key), g = geom.get(l.key);
             if (!reps || !g || g.back || g.stops.length < 2) continue;
@@ -2102,7 +2117,9 @@ export class Visual implements IVisual {
             let dOn = "", dOff = "";
             for (const rep of reps) {
                 const rnd = seeded(hashName(this.dotEnt.get(rep) || String(rep)));
-                const p = curveAt(g.stops, curv, 0.06 + 0.74 * rnd());
+                const x0 = g.stops[0].x, x1 = g.stops[g.stops.length - 1].x;
+                const a = x0 + 6, z = Math.max(a + 4, x1 - endPad);
+                const p = curveAtX(g.stops, curv, a + (z - a) * rnd());
                 const room = g.th - 2 * rr;
                 const off = room > 0 ? rr + rnd() * room : g.th / 2;
                 const x = p.x, y = p.y + off;
