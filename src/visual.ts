@@ -1387,7 +1387,7 @@ export class Visual implements IVisual {
             mk("tcsk-ex-val", sg(r.d) + tag, head);
             const bar = mk("tcsk-ex-bar", undefined, row);
             const fill = mk("tcsk-ex-fill", undefined, bar);
-            fill.style.width = (Math.abs(r.d) / max * 100).toFixed(1) + "%";
+            fill.style.width = Math.round(Math.abs(r.d) / max * 1000) / 10 + "%"; // ancho CSS, no una cifra visible
             fill.style.background = r.other ? dim : r.d >= 0 ? up : down;
             if (hc.on && r.d < 0) fill.style.background = "repeating-linear-gradient(45deg," + hc.fg + " 0 2px,transparent 2px 4px)";
             const tip = [r.name];
