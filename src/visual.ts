@@ -2012,13 +2012,13 @@ export class Visual implements IVisual {
         g.style.cursor = "ns-resize";
         g.addEventListener("pointerdown", (e: PointerEvent) => {
             if (e.button !== 0) return;
-            const y0 = e.clientY;
+            const y0 = e.clientY, k = this.screenScale();
             const ln = byCol[col].find(n => n.key === key);
             if (!ln) return;
             const label = this.svg.querySelector<SVGGElement>(`g.tcsk-label[data-label="${CSS.escape(key)}"]`);
             let moved = false;
             const move = (ev: PointerEvent) => {
-                const dy = ev.clientY - y0;
+                const dy = (ev.clientY - y0) / k;
                 if (!moved && Math.abs(dy) < 4) return;
                 if (!moved) {
                     moved = true; this.dragging = true;
@@ -2036,7 +2036,7 @@ export class Visual implements IVisual {
                 if (!moved || !this.lay) return;
                 this.justDragged = true;
                 window.setTimeout(() => { this.justDragged = false; }, 300);
-                const dy = ev.clientY - y0;
+                const dy = (ev.clientY - y0) / k;
                 this.storeOrder(this.orderOf(this.lay, { key, col, y: ln.y + ln.h / 2 + dy }), false);
                 this.draw();
             };
@@ -2163,10 +2163,16 @@ export class Visual implements IVisual {
     }
 
     /** Punto de Dot flow bajo el ratón (coordenadas de pantalla), o null. Busca en la celda y sus vecinas. */
+    /** Píxeles de pantalla por píxel de dibujo: Power BI escala la página («Ajustar a la página», zoom) con CSS. */
+    private screenScale(): number {
+        const w = Number(this.svg.getAttribute("width")), r = this.svg.getBoundingClientRect().width;
+        return w > 0 && r > 0 ? r / w : 1;
+    }
+
     private dotAt(cx: number, cy: number): DotHit | null {
         if (!this.dotHits.length) return null;
-        const rc = this.svg.getBoundingClientRect();
-        const x = cx - rc.left, y = cy - rc.top;
+        const rc = this.svg.getBoundingClientRect(), k = this.screenScale();
+        const x = (cx - rc.left) / k, y = (cy - rc.top) / k;
         const gx = Math.floor(x / DOT_CELL), gy = Math.floor(y / DOT_CELL);
         let best: DotHit | null = null, bd = Infinity;
         for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {

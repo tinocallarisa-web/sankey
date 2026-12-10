@@ -257,6 +257,20 @@ async def run(b):
         check(f"dot flow: un punto por entidad ({ents}) en la capa de cintas", r["n"] == ents and r["inFlows"], str({k: r[k] for k in ("n", "inFlows")}))
         check("dot flow: hover en un punto da el cliente y marca su recorrido; al salir se quita",
               any(t.startswith("Cliente=C") for t in r["tip"]) and r["ring"] == 1 and r["ringAfter"] == 0, str(r["tip"]) + f" ring={r['ring']}/{r['ringAfter']}")
+        # Página escalada con CSS («Ajustar a la página» de Power BI, zoom): el ratón tiene que dar con el mismo punto.
+        async def puntos_zoom(pg):
+            await pg.evaluate("() => { const h = document.getElementById('host') || document.body.firstElementChild; h.style.transformOrigin = '0 0'; h.style.transform = 'scale(0.6)'; }")
+            await pg.wait_for_timeout(50)
+            xy = await pg.evaluate("""() => { const p = document.querySelectorAll('.tcsk-dots path')[0]; const ms = [...p.getAttribute('d').matchAll(/M([\\d.]+),([\\d.]+)a([\\d.]+)/g)];
+                const m = ms[Math.floor(ms.length / 2)]; const x = Number(m[1]) + Number(m[3]), y = Number(m[2]);
+                const pt = p.ownerSVGElement.createSVGPoint(); pt.x = x; pt.y = y; const q = pt.matrixTransform(p.getScreenCTM()); return [q.x, q.y, x, y]; }""")
+            await pg.mouse.move(xy[0], xy[1])
+            await pg.wait_for_timeout(80)
+            ring = await pg.evaluate("() => { const c = document.querySelector('.tcsk-dothover circle'); return c ? [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))] : null; }")
+            return {"want": xy[2:], "ring": ring}
+        _, rz = await scene(b, "migracion_dotflow_zoom", d_mig(objects={"flows": {"dotFlow": True}}), 1200, 700, lic, extra=puntos_zoom)
+        check("dot flow con la página escalada (0,6): el ratón da con el punto que tiene debajo",
+              rz["ring"] is not None and abs(rz["ring"][0] - rz["want"][0]) < 1 and abs(rz["ring"][1] - rz["want"][1]) < 1, str(rz))
         _, r1 = await scene(b, "migracion_dotflow_300x200", d_mig(objects={"flows": {"dotFlow": True}}), 300, 200, lic, extra=lambda pg: pg.evaluate(DOTS))
         check("dot flow a 300×200: también dibuja todos los puntos", r1["n"] == ents, str(r1["n"]))
         # Determinista: misma posición en dos dibujos (sale del nombre de la entidad).
