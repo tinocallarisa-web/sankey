@@ -1,0 +1,22 @@
+==========================================
+YOUTUBE TAGS — PASTE THIS BLOCK (under 500 characters)
+==========================================
+
+Power BI,Power BI custom visual,Sankey diagram,Power BI Sankey,Sankey chart,flow diagram,customer migration,customer segments,budget vs actual,variance analysis,sales flow,alluvial diagram,data visualization,AppSource,TCViz,Sankey Diagram by TCViz
+
+
+==========================================
+EXTRA TAGS (swap in by audience)
+==========================================
+
+Sales and finance:
+sales by channel, plan vs actual, what changed, bridge analysis, management report
+
+Customers and marketing:
+customer churn, segment migration, customer journey, retention analysis, cohort
+
+Operations and logistics:
+supply chain flows, plant to warehouse, returns, material flow
+
+Power BI general:
+Power BI tutorial, Power BI tips, Power BI dashboard, conditional formatting

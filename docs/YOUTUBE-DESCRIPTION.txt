@@ -1,0 +1,88 @@
+==========================================
+TITLE (pick one)
+==========================================
+
+1. Sankey diagram for Power BI that adds up: flows, stages and customer migration
+2. Where do your sales go, and what changed against budget? A Power BI Sankey
+3. Who moved between customer segments this year? One dot per customer in Power BI
+4. A Sankey that never hides a cycle or a negative value
+
+(Recommended: 1 for the release video, 3 for a short.)
+
+
+==========================================
+YOUTUBE DESCRIPTION — FULL VIDEO
+==========================================
+
+A Sankey diagram should answer two questions at a glance: where does it go, and does it add up. Sankey Diagram by TCViz draws the flows of your Power BI model from a table of flows, from two to ten fields in a row, or from the monthly segment of each customer, and every column adds up to the same total. With Pro it compares the flows with the budget and tells you which ones explain the change.
+
+Get it on Microsoft AppSource: https://marketplace.microsoft.com/en-us/product/tino_callarisa.sankey-tcviz
+Documentation and FAQ: https://tinocallarisa-web.github.io/sankey/support.html
+
+──────────────────────────────────────────
+CHAPTERS
+──────────────────────────────────────────
+0:00 Where do your sales go? Stages that add up
+0:15 Trace the paths, cycles drawn, group small nodes
+0:36 Pro: what changed against budget
+0:46 Customer migration and Pro dot flow
+1:01 Pro: six collection styles
+1:13 Try Pro before you buy; Free and Pro
+
+──────────────────────────────────────────
+WHAT IT DOES
+──────────────────────────────────────────
+✅ Three data shapes: Source and Target (cycles allowed), Stages (2 to 10 fields), or Entity, Period and State for customer migration with New and Lost
+✅ Widths on one scale and a layout that stays put when you filter
+✅ Cycles and loops drawn as returns under the diagram, never hidden
+✅ A status line that counts zeros, negatives and nodes where inflow and outflow differ
+✅ Group small nodes into "Other" and fold branches without changing any total
+✅ Hover a node to trace every path through it
+✅ Conditional formatting (fx) on colors, dynamic format strings, 44 languages
+✅ Click to filter, highlight, bookmarks, report page tooltips, keyboard navigation and high contrast
+✅ No network requests: everything is computed inside your report
+
+──────────────────────────────────────────
+FREE AND PRO
+──────────────────────────────────────────
+FREE — a complete Sankey, with no cap on nodes:
+• The three data shapes, the layout, grouping and folding, labels and the data warnings
+• Report theme and Classic styles, the setup guide and the start screen
+
+PRO — what changed, and why:
+• Comparison with budget or prior period: a mark on every flow and the change in the labels
+• What explains the change, with Copy summary for your email
+• Dot flow in migration mode: one dot per customer, with its name on hover
+• Group nodes by field, and small multiples
+• Six style templates
+
+Turn on a Pro feature while editing without a licence and it is drawn working on your own data, under a "Pro preview" watermark.
+
+──────────────────────────────────────────
+LINKS
+──────────────────────────────────────────
+Documentation: https://tinocallarisa-web.github.io/sankey/support.html
+Questions: https://github.com/tinocallarisa-web/sankey/discussions
+All TCViz visuals: https://tcviz.com
+Support: support@tcviz.com
+
+#PowerBI #SankeyDiagram #DataVisualization #PowerBITips
+
+
+==========================================
+SHORT (under 60 s) — DESCRIPTION
+==========================================
+
+Which customers moved between segments this year, who arrived and who left? Sankey Diagram by TCViz draws each customer's first segment against the last, and with Pro one dot per customer.
+Sankey Diagram by TCViz: https://marketplace.microsoft.com/en-us/product/tino_callarisa.sankey-tcviz
+
+#PowerBI #Sankey #Shorts
+
+
+==========================================
+NOTE
+==========================================
+File: marketing/videos/sankey-diagram.mp4 (+ .srt). Not uploaded yet: when it is, put the watch?v= URL here, in the
+listing, in gen_docs.py (VIDEO) and WEBSITE-PRODUCT-PAGE.md, and in Partner Center (never the short link).
+The AppSource link works once the offer is published: check it then. If the video is recorded again, take the chapters
+from the new .srt.
