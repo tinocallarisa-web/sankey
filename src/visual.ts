@@ -2737,7 +2737,7 @@ export class Visual implements IVisual {
         if (L) {
             const cols = mk("div", "tcsk-l-cols");
             const c1 = mk("div");
-            c1.appendChild(mk("div", "tcsk-l-lbl", T("Landing_Start", "Four ways to start")));
+            c1.appendChild(mk("div", "tcsk-l-lbl", T("Landing_Start3", "Three ways to start")));
             c1.appendChild(list);
             const c2 = mk("div");
             c2.appendChild(this.silhouette(200, 100, hc));
@@ -2762,6 +2762,7 @@ export class Visual implements IVisual {
             if (hc.on) { chip.style.background = "transparent"; chip.style.border = "1px solid " + fg; }
             pro.appendChild(chip);
             pro.appendChild(mk("span", undefined, T("Landing_ProSankey2", "The six collection styles, budget or prior period comparison on every ribbon, group nodes by field and small multiples.")));
+            pro.appendChild(mk("span", undefined, " " + T("Landing_ProMore", "Also: what explains the change and, in migration, one dot per entity.")));
             box.appendChild(pro);
         }
     }

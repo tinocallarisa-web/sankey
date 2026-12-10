@@ -1121,14 +1121,6 @@
       "tooltips"
     ]
   },
-  "drilldown": {
-    "roles": [
-      "stages"
-    ],
-    "canDisableDrill": {
-      "disabledByDefault": true
-    }
-  },
   "sorting": {
     "default": {}
   },

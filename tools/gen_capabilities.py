@@ -226,9 +226,9 @@ def main():
         }],
         "objects": objects,
         "tooltips": {"supportedTypes": {"default": True, "canvas": True}, "roles": ["tooltips"]},
-        # Drill dentro de una etapa (Región -> País), gestionado por el host. Apagado por defecto (patrón Gantt): así llegan
-        # todos los campos de Stages a la vez. El interruptor con host.setCanDrill llega en un hito posterior.
-        "drilldown": {"roles": ["stages"], "canDisableDrill": {"disabledByDefault": True}},
+        # Sin drilldown en la 1.0 (Tino 08-12-2026): con Stages en drilldown Power BI manda un solo nivel y rompe el modo
+        # etapas, y el código no lo gestiona. Se quitó el 10-12 antes del primer envío; añadirlo en una versión posterior no
+        # rompe informes.
         "sorting": {"default": {}},
         "supportsHighlight": True,
         "supportsLandingPage": True,
