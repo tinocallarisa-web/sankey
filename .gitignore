@@ -7,3 +7,4 @@ webpack.statistics.*.html
 *.pbix
 __pycache__/
 tools/simulador/capturas/
+PROGRESO.md
