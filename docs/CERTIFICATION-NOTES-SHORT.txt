@@ -26,10 +26,11 @@ rows the selection stays in the visual and the status line says so (never a part
 SAVED SETTINGS
 persistProperties runs only after a user action while editing, deferred out of update():
 dragging a node (Custom order), turning on Lock layout, expanding or folding groups with
-"Remember" on, Apply in Copy or paste format, closing the setup guide. Never on selection.
+"Remember" on, Apply in Copy or paste format, a style or X in the setup guide. Never on
+selection.
 
 LINKS
-The start screen link (Setup guide) opens only on click or Enter, via host.launchUrl.
+The start screen link opens only on click or Enter, via host.launchUrl.
 
 ROWS
 Categorical mapping, window of 30,000; fetchMoreData up to 10 more windows (25 in

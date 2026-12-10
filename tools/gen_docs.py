@@ -99,7 +99,7 @@ FORMAT = [
     ("Style template", [
         "<strong>Template</strong>: Report theme (free, default), Classic (free) or Boardroom, Ledger, Editorial, Signal, Aurora, Terrace (Pro). A style sets the node colors, the text and the background.",
         "<strong>Setup guide</strong>: the three-step guide shown while editing.",
-        "<strong>Copy or paste format</strong>: while editing, a panel shows the format of this visual as text; copy it and paste it into another Sankey Diagram by TCViz, in the same report or another one, then Apply. The look travels; the node order, the grouping state, per-node colors, fx rules, display units and accessibility settings do not.",
+        "<strong>Copy or paste format</strong>: while editing, a panel shows the format of this visual as text; copy it and paste it into another Sankey Diagram by TCViz, in the same report or another one, then Apply. The look travels; the Sorting and Node clustering cards, per-node colors, fx rules, display units and accessibility settings do not.",
     ]),
     ("Sorting", [
         "<strong>Node order</strong>: Data model (default: the order of the rows), Name, Value, Minimize crossings (reorders when you filter) or Custom (drag nodes up or down).",
@@ -133,8 +133,8 @@ FORMAT = [
         "<strong>Node labels</strong> and <strong>Node label content</strong>: Name, value and % of stage; Name and value; or Name.",
         "<strong>Flow labels</strong> and <strong>Flow label content</strong>: Value, or Value and % of source.",
         "<strong>Stage headers</strong>: the name and total of each column.",
-        "<strong>Font</strong>, <strong>Text size</strong>, <strong>Bold values</strong>, <strong>Bold node names</strong>, <strong>Bold stage headers</strong>, <strong>Text color (empty = automatic)</strong>, <strong>Display units</strong> (Auto, None, Thousands, Millions, Billions).",
-        "A name that does not fit is split into two lines, never cut with \"…\". Labels that would collide move apart with a leader line; only labels that still do not fit are dropped, and the tooltip keeps them.",
+        "<strong>Font</strong> (family, size and bold values), <strong>Bold node names</strong>, <strong>Bold stage headers</strong>, <strong>Text color (empty = automatic)</strong>, <strong>Display units</strong> (Auto, None, Thousands, Millions, Billions).",
+        "A node name that does not fit is split into two lines, never cut with \"…\". Labels that would collide move apart with a leader line; only labels that still do not fit are dropped, and the tooltip keeps them.",
     ]),
     ("Status line", [
         "<strong>Show</strong>: the line under the diagram that counts what is not drawn as it comes: zeros, negatives, nodes where inflow ≠ outflow, rows with a single stage, grouped nodes, collapsed branches, rows read.",
@@ -239,6 +239,8 @@ TIPS = [
 ]
 
 TROUBLE = [
+    ("The status line is only an \"ⓘ\" icon", "In a small visual (under 420 × 260 px) the status line shrinks to an icon: hover it, or use a screen reader, for the full text."),
+    ("\"What explains the change\" does not appear", "It needs Comparison (Pro), the option on, and room: at least 600 × 180 px and not the small size."),
     ("The visual shows the start screen", "Add the node fields — Source and Target, Stages, or Entity + Period + State — and a measure to Value."),
     ("\"Add a field to Target as well\" (or Source)", "Pairs mode needs both Source and Target."),
     ("\"Add a second field to Stages\"", "Stages mode needs at least two fields: one column of nodes per field."),
@@ -336,7 +338,7 @@ Reading view shows the free diagram. Pro is sold per user on Microsoft AppSource
 <li>Add a budget or prior-period measure to <strong>Comparison</strong>. It is read for the same rows as Value.</li>
 <li>Every ribbon gets a thin mark where it arrives, with the width the comparison would have on the same scale: taller than the ribbon = the flow went down, shorter = it went up. No mark = a new flow.</li>
 <li>Labels add the change (Percent or Value), the tooltip adds the comparison and the change in value and %. Flows that exist only in the comparison are counted in the status line.</li>
-<li><strong>What explains the change</strong>: a panel on the right, from 600 px wide, with the comparison total, the current total and the flows that moved it most (1 to 10), plus \"Other flows\" so the bridge adds up. <strong>Copy summary</strong> copies it as text.</li>
+<li><strong>What explains the change</strong>: a panel on the right, from 600 × 180 px and not in the small size, with the comparison total, the current total and the flows that moved it most (1 to 10), plus \"Other flows\" so the bridge adds up. <strong>Copy summary</strong> copies it as text.</li>
 </ul>
 </div>
 

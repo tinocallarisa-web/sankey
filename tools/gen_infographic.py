@@ -55,7 +55,7 @@ def cabecera(titulo, sub, tier='<span class="pill free">Free</span><span class="
 
 
 PIE = (f'<div class="fin"><span>tcviz.com · Power BI custom visual · {e(P["name"])}</span>'
-       f'<span>{e(DATOS)} · drawn by the visual, Report theme</span></div>')
+       f'<span>{e(DATOS)} · drawn by the visual</span></div>')
 FREE = '<span class="pill free">Free</span>'
 PRO = '<span class="pill pro">Pro</span>'
 

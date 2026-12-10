@@ -86,7 +86,7 @@ interface DotHit { x: number; y: number; r: number; rep: number; link: string; o
 const CMP_MARK = 3;
 const PREVIEW_PANELS = 4;
 const PSEP = "\u0002";
-/** 30.000 filas por ventana × 10 = tope duro de 300.000 filas (SPEC §1). */
+/** Ventana de 30.000 filas + 10 bloques más (unas 330.000; 25 en migración). */
 /**
  * Fechas que llegan como texto ISO (Desktop 09-12, migración con Mes de tipo fecha: «2024-12-31T23:00:00.000Z», la medianoche
  * local en UTC). Si la columna es de fecha, se convierte a Date para formatearla en la hora local y con el formato del modelo.
@@ -137,7 +137,6 @@ const DEFAULTS: Settings = {
     dotFlow: false, dotSize: 0,
     labels: true, labelContent: "all", flowLabels: true, flowContent: "value", headers: true,
     labelFontFamily: FONT_STACK, labelFontSize: TEXT_DEFAULTS.dataLabel, labelBold: false, labelColor: "", labelUnits: "auto", nameBold: true, headerBold: true,
-    // IBCS: ingresos neutros, costes en rojo, resultado en verde (o rojo si es pérdida).
     statusShow: true,
     // Escala común por defecto (SPEC §7): el mismo grosor es el mismo valor en todos los paneles.
     smCols: 0, smGap: 12, smScale: "shared", smTitleFontFamily: FONT_STACK, smTitleSize: TEXT_DEFAULTS.smTitle, smTitleColor: "", smTitleBold: true,
@@ -632,8 +631,8 @@ export class Visual implements IVisual {
     }
 
     /**
-     * Funciones de pago que el informe está pidiendo. Hito 0: solo los estilos de la colección. Comparison, Node group y
-     * Small multiples aún no existen: no se anuncian como Pro hasta que se dibujen (una ruta de compra a nada es rechazo).
+     * Funciones de pago que el informe está pidiendo: estilos de la colección, Node group por campo, Dot flow, Comparison y
+     * Small multiples. Solo se anuncia lo que se dibuja (una ruta de compra a nada es rechazo).
      */
     private attemptedPro(): ProFeature[] {
         const out: ProFeature[] = [];
@@ -1928,7 +1927,8 @@ export class Visual implements IVisual {
     /** Cambia el estado de agrupar/plegar y repinta sin eventos de render (como hover o licencia). */
     private regroup(change: () => void): void {
         change();
-        if (this.s.groupRemember) {
+        // Guardar solo editando (como storeOrder): en lectura se pliega y despliega sin tocar el informe.
+        if (this.s.groupRemember && this.isEditing()) {
             const json = JSON.stringify({ e: Array.from(this.expandedGroups), c: Array.from(this.collapsedDown) });
             if (this.stateWritten.size > 50) this.stateWritten.clear();
             this.stateWritten.add(json);

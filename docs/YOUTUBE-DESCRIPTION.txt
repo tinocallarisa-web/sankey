@@ -14,7 +14,7 @@ TITLE (pick one)
 YOUTUBE DESCRIPTION — FULL VIDEO
 ==========================================
 
-A Sankey diagram should answer two questions at a glance: where does it go, and does it add up. Sankey Diagram by TCViz draws the flows of your Power BI model from a table of flows, from two to ten fields in a row, or from the monthly segment of each customer, and every column adds up to the same total. With Pro it compares the flows with the budget and tells you which ones explain the change.
+A Sankey diagram should answer two questions at a glance: where does it go, and does it add up. Sankey Diagram by TCViz draws the flows of your Power BI model from a table of flows, from two to ten fields in a row, or from the monthly segment of each customer, with widths on one scale and nothing hidden: cycles, zeros and negatives are drawn or counted. With Pro it compares the flows with the budget and tells you which ones explain the change.
 
 Get it on Microsoft AppSource: https://marketplace.microsoft.com/en-us/product/tino_callarisa.sankey-tcviz
 Documentation and FAQ: https://tinocallarisa-web.github.io/sankey/support.html

@@ -411,6 +411,9 @@ async def run(b):
         _, labs2 = await scene(b, "etapas_por_campo_recordado", d_zona(objects={"clustering": {"mode": "field", "remember": True, "state": st}}), 1200, 700, lic, view=1, extra=lambda pg: pg.evaluate(LABS))
         z2 = [x for x in labs2 if x.startswith(("Costa", "Interior"))]
         check("remember: al abrir con el estado guardado, el grupo sigue desplegado", len(z2) == 1, str(z2))
+        _, r3 = await scene(b, "etapas_por_campo_lectura", d_zona(objects={"clustering": {"mode": "field", "remember": True}}), 1200, 700, lic, view=0, extra=campo)
+        check("remember en lectura: despliega pero no guarda nada en el informe (persistProperties solo editando)",
+              "Nodes grouped: 2" in r3["note1"] and not r3["persist"], f"{r3['note1']} · persist={r3['persist']}")
     else:
         n, labs = await scene(b, "free_por_campo_lectura", d_zona(objects={"clustering": {"mode": "field"}}), 1200, 700, lic, view=0, extra=lambda pg: pg.evaluate(LABS))
         check("free en lectura: By field no se aplica y la línea de estado lo dice",
