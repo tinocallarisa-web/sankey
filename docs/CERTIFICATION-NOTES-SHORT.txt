@@ -1,0 +1,44 @@
+Sankey Diagram by TCViz 1.0.0.0 - GUID sankeyTCViz59B756D0FB854F1B817B7C8F15E3F20B
+
+SOURCE CODE
+https://github.com/tinocallarisa-web/sankey, branch "certification". Public, no credentials.
+
+TESTING THE PREMIUM FEATURES - NO KEY NEEDED
+Pro comes from the AppSource plan via IVisualLicenseManager; there is no activation key.
+Open a report in EDIT mode without a licence: each Pro capability is drawn WORKING under a
+"Pro preview" watermark that names it, and Power BI shows its licence notice. Reading view
+shows the free result and the status line names what was not applied.
+
+WHAT TO CHECK (sample .pbix; data: Sankey_Dataset.xlsx)
+1. Empty visual: start screen with three ways to start. While editing a setup guide opens (X).
+2. Page Pairs: From, To, Volume. The cycle Returns > Central Warehouse is drawn as a return
+below; the status line counts the zero and the negative.
+3. Page Stages: Channel, Region, Family, Sales. Hover a node: its paths are traced.
+Format > Node clustering > Small nodes: "Other (+n)", "+" expands it.
+4. Page Migration: Customer, Month, Segment, Count of Customer. New and Lost nodes.
+5. Pro: Budget in Comparison (mark on each ribbon, "What explains the change" panel); Zone in
+Node group with Group nodes = By field; a field in Small multiples; a style template;
+Flows > Dot flow on the Migration page (one dot per customer, name on hover).
+6. Click a node or flow: other visuals filter by all its rows. Ctrl+click adds. Above 1,000
+rows the selection stays in the visual and the status line says so (never a partial filter).
+7. Keyboard: Tab, arrows, Enter, Esc, Shift+F10. High contrast.
+
+SAVED SETTINGS
+persistProperties runs only after a user action while editing, deferred out of update():
+dragging a node (Custom order), turning on Lock layout, expanding or folding groups with
+"Remember" on, Apply in Copy or paste format, closing the setup guide. Never on selection.
+
+LINKS
+The start screen link (Setup guide) opens only on click or Enter, via host.launchUrl.
+
+ROWS
+Categorical mapping, window of 30,000; fetchMoreData up to 10 more windows (25 in
+migration mode). The status line says when Power BI has more rows.
+
+PRIVACY
+privileges []. No network, no telemetry, no browser storage. No innerHTML. 44 languages.
+
+Rendering events: one started/finished pair per update(); hover, selection, grouping and
+licence repaints never call update().
+
+Support/privacy/terms: https://tinocallarisa-web.github.io/sankey/

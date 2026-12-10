@@ -2,7 +2,7 @@
 """Simulador Playwright del Sankey (hito 0), con el dataset de Begudes Nord.
 
 Carga el bundle de la última build de prueba (.tmp/drop/visual.js) con el host simulado de harness.py y dataViews
-categorical construidos desde Sankey_Dataset.xlsx (agregados como los entrega Power BI). No sustituye a Desktop:
+categorical construidos desde tools/simulador/datos_sim.xlsx (agregados como los entrega Power BI). No sustituye a Desktop:
 identidades reales, marcadores, menús, drill y licencia solo se ven allí.
 
 Uso:  node build-test.js        && python tools/simulador/sim_sankey.py
@@ -29,7 +29,7 @@ STUB = re.search(r'STUB = r"""(.*?)"""', _h, re.S).group(1).replace(
     "withCategory(c,i){ if (!k.includes('row'+i)) k.push('row'+i); return this; }")
 assert "k.push('row'+i)" in STUB and "let cur" in STUB
 
-XL = os.path.join(ROOT, "Sankey_Dataset.xlsx")
+XL = os.path.join(HERE, "datos_sim.xlsx")  # datos internos del simulador (en español); el público es Sankey_Dataset.xlsx
 
 
 def src(name, role, measure=False, fmt=None):
