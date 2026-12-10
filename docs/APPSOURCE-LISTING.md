@@ -123,7 +123,7 @@ Support: support@tcviz.com
 | Offer alias | `sankey-diagram-by-tcviz` |
 | Categories (max 2) | Flow; Part-to-whole (check the names offered in the console) |
 | Industries (max 2) | Retail; Manufacturing |
-| Video | — (none yet; only `https://www.youtube.com/watch?v=<id>` when there is one) |
+| Video | https://www.youtube.com/watch?v=SHV4abeKqK0 |
 | Support / documentation | https://tinocallarisa-web.github.io/sankey/support.html |
 | Privacy | https://tinocallarisa-web.github.io/sankey/privacy.html |
 | Terms (EULA) | https://tinocallarisa-web.github.io/sankey/terms.html |

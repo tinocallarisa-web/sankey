@@ -82,7 +82,7 @@ Sankey Diagram by TCViz: https://marketplace.microsoft.com/en-us/product/tino_ca
 ==========================================
 NOTE
 ==========================================
-File: marketing/videos/sankey-diagram.mp4 (+ .srt). Not uploaded yet: when it is, put the watch?v= URL here, in the
-listing, in gen_docs.py (VIDEO) and WEBSITE-PRODUCT-PAGE.md, and in Partner Center (never the short link).
+Uploaded: https://www.youtube.com/watch?v=SHV4abeKqK0 (file marketing/videos/sankey-diagram.mp4 + .srt). Also in the listing, gen_docs.py (VIDEO),
+WEBSITE-PRODUCT-PAGE.md and Partner Center (never the short link).
 The AppSource link works once the offer is published: check it then. If the video is recorded again, take the chapters
 from the new .srt.

@@ -16,7 +16,7 @@ gratuita (se marca en Partner Center y no se promete aquí).
     screenshot: "/logos/screenshots/sankey.png?v=1",
     infographic: "/logos/screenshots/sankey-infographic.png?v=1",
     appSource: "",
-    youtube: "",
+    youtube: "https://www.youtube.com/watch?v=SHV4abeKqK0",
     guide: "/guides/sankey.html",
     name: "Sankey Diagram by TCViz",
     icon: "/logos/icons/sankey.png",

@@ -18,7 +18,7 @@ REPO = "https://github.com/tinocallarisa-web/sankey"
 VERSION = json.load(io.open(os.path.join(ROOT, "pbiviz.json"), encoding="utf-8"))["visual"]["version"]
 SHOWN = "1.0" if VERSION.startswith("0.") else ".".join(VERSION.split(".")[:2])
 FECHA = "10 December 2026"
-VIDEO = ""
+VIDEO = "https://www.youtube.com/watch?v=SHV4abeKqK0"
 
 # El registro de cambios es CHANGELOG.md: [(cabecera, [líneas])]
 _partes = re.split(r"^## ", io.open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read(), flags=re.M)[1:]
