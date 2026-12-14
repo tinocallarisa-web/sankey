@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% sihist",
   "UI_Show": "Kuva",
   "UI_TextColor": "Teksti värv",
+  "UI_TooMany": "Liiga palju vooge joonistamiseks. Rühmitage väikesed sõlmed, kasutage vähem välju või filtreerige andmeid.",
   "UI_WarnRows": "Power BI saatis ainult osa ridadest: diagramm kajastab saadud ridu.",
   "UI_WarnTitle": "Sankey diagramm",
   "UI_Widened": "Väärtusest laiemalt joonistatud vood:",

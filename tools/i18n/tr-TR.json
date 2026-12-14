@@ -249,6 +249,7 @@
   "UI_ShareTarget": "Hedef içindeki %",
   "UI_Show": "Göster",
   "UI_TextColor": "Metin rengi",
+  "UI_TooMany": "Çizilecek çok fazla akış var. Küçük düğümleri gruplayın, daha az alan kullanın veya verileri filtreleyin.",
   "UI_WarnRows": "Power BI satırların yalnızca bir kısmını gönderdi: diyagram alınan satırları yansıtır.",
   "UI_WarnTitle": "Sankey diyagramı",
   "UI_Widened": "Değerinden daha geniş çizilen akışlar:",

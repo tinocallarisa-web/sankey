@@ -98,6 +98,17 @@ function asDate(col: DataViewCategoryColumn, v: unknown): unknown {
 }
 
 const MAX_FETCH_ROUNDS = 10;
+/**
+ * Tope de nodos (rechazo 1180.2.4 del 14-12-2026: con 100.004 filas el visual dejaba de responder). Si una columna tiene más
+ * de AUTO_CAP nombres distintos, se agrupan los pequeños: los AUTO_TOP mayores de cada etapa y el resto en «Other», con el
+ * volumen conservado y la cuenta en la línea de estado. Un grupo de más de MAX_EXPAND miembros no se despliega.
+ */
+const AUTO_CAP = 200;
+const AUTO_TOP = 50;
+const MAX_EXPAND = 200;
+/** Lo que no se puede agrupar (pares con nodos que son origen y destino) y aun así no cabe: no se dibuja, se explica. */
+const MAX_LINKS = 5000;
+const MAX_NODES = 1000;
 /** Migración: 25 bloques de 30.000 = 750.000 filas (50.000 entidades × 12 periodos caben de sobra). */
 const MAX_FETCH_ROUNDS_MIGR = 25;
 
@@ -284,12 +295,21 @@ function curveLine(stops: { x: number; y: number }[], curv: number, dy: number):
 
 // ─── Color: contraste ─────────────────────────────────────────────────────────
 
+const RGB_CACHE = new Map<string, [number, number, number] | null>();
 function hexToRgb(hex: string): [number, number, number] | null {
-    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((hex || "").trim());
-    if (!m) return null;
-    let h = m[1];
-    if (h.length === 3) h = h.split("").map(c => c + c).join("");
-    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    const key = hex || "";
+    const hit = RGB_CACHE.get(key);
+    if (hit !== undefined) return hit;
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(key.trim());
+    let out: [number, number, number] | null = null;
+    if (m) {
+        let h = m[1];
+        if (h.length === 3) h = h.split("").map(c => c + c).join("");
+        out = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+    if (RGB_CACHE.size > 5000) RGB_CACHE.clear();
+    RGB_CACHE.set(key, out);
+    return out;
 }
 /** Distancia de color aproximada (RGB ponderado, «redmean»): 0 igual, ~765 opuestos. */
 function colorDist(a: string, b: string): number {
@@ -391,6 +411,8 @@ export class Visual implements IVisual {
     private dragging = false;
     private justDragged = false;
     private emptyReason = "";
+    /** Nodos y cintas cuando hay demasiados para dibujar (emptyReason «toomany»). */
+    private tooMany = { nodes: 0, links: 0 };
     private mode: DataMode = "pairs";
     private valueFormat: string | undefined;
     private nodeFmt = new Map<string, string | undefined>();
@@ -867,8 +889,24 @@ export class Visual implements IVisual {
             } catch { /* estado ilegible: se ignora */ }
         }
         const ngCol = byRole("nodeGroup")[0];
+        let autoCap = false;
+        if (!mg) {
+            const ncols = this.mode === "stages" ? (stageF ? K : 0) : (srcF && tgtF ? 2 : 0);
+            for (let c = 0; c < ncols && !autoCap; c++) {
+                const seen = new Set<string>();
+                for (let i = 0; i < n; i++) {
+                    const nm = this.mode === "stages" ? stageF(c, i) : (c === 0 ? srcF(i) : tgtF(i));
+                    if (nm === null || nm === undefined) continue;
+                    seen.add(nm);
+                    if (seen.size > AUTO_CAP) { autoCap = true; break; }
+                }
+            }
+        }
         const gOpts = { field: ngCol ? ((i: number) => { const v = ngCol.values[i]; return v === null || v === undefined || v === "" ? null : lab(ngCol, i); }) : null,
-            mode: s.groupMode, pct: clamp(s.groupPct, 0, 50), topN: Math.round(clamp(s.groupTopN, 0, 1000)),
+            // Con el tope automático y sin «Small nodes» elegido, solo cuenta el top N: con el % por defecto (3 %) mil
+            // orígenes pequeños irían todos a «Other» y no se vería ninguno.
+            mode: autoCap ? "small" : s.groupMode, pct: autoCap && s.groupMode !== "small" ? 0 : clamp(s.groupPct, 0, 50),
+            topN: autoCap ? Math.min(AUTO_TOP, Math.round(clamp(s.groupTopN, 0, 1000)) || AUTO_TOP) : Math.round(clamp(s.groupTopN, 0, 1000)),
             label: String(s.groupLabel || "").trim() || this.t("UI_Other", "Other"), fromLabel: this.t("UI_From", "From"),
             expanded: this.expandedGroups, collapsed: this.collapsedDown };
         // Un panel de small multiples es el mismo cálculo con las filas de los demás paneles a nulo (no cuentan).
@@ -908,6 +946,11 @@ export class Visual implements IVisual {
         this.migrIdRow = new Map();
         const built = build(valueOf, hlOf);
         const grp = built.grp, model = built.model;
+        if (model.links.length > MAX_LINKS || model.nodes.length > MAX_NODES) {
+            this.tooMany = { nodes: model.nodes.length, links: model.links.length };
+            this.emptyReason = "toomany";
+            return;
+        }
         // Comparison (Pro): mismas filas, otra medida. Lo que solo está en la comparación no se dibuja y se cuenta.
         const cmpVals = cmpCol && this.proActive ? (cmpCol.values as unknown[]) : null;
         const cmpOf = cmpVals ? ((i: number) => this.num(cmpVals[i])) : null;
@@ -1023,17 +1066,20 @@ export class Visual implements IVisual {
         const pal: string[] = look ? Array.from({ length: look.series.length * 2 }, (_, i) => styleSeriesColor(look.series, i))
             : s.template === "classic" || !this.themePal.length ? CLASSIC.slice() : this.themePal.slice();
         const byName = new Map<string, string>();
-        const usedByCol: string[][] = Array.from({ length: model.ncol }, () => []);
+        // Colores distintos ya usados por columna (un Set: con 100.000 nodos una lista con repetidos hacía la elección cuadrática
+        // y Math.min(...lista) desbordaba la pila; rechazo 1180.2.4 del 14-12-2026). Como mucho, tantos como la paleta.
+        const usedByCol: Set<string>[] = Array.from({ length: model.ncol }, () => new Set<string>());
         const palColor = (nd: { name: string; col: number }): string => {
             const prev = byName.get(nd.name);
             if (prev) return prev; // mismo nombre en dos etapas: mismo color
-            const near: string[] = [];
-            for (let c = nd.col - 1; c <= nd.col + 1; c++) if (c >= 0 && c < model.ncol) near.push(...usedByCol[c]);
+            const near = new Set<string>();
+            for (let c = nd.col - 1; c <= nd.col + 1; c++) if (c >= 0 && c < model.ncol) usedByCol[c].forEach(u => near.add(u));
             const h = hashName(nd.name);
             let best = pal[h % pal.length], bestD = -1;
             for (let i = 0; i < pal.length; i++) {
                 const cand = pal[(h + i) % pal.length];
-                const d = near.length ? Math.min(...near.map(u => colorDist(u, cand))) : Infinity;
+                let d = Infinity;
+                near.forEach(u => { const x = colorDist(u, cand); if (x < d) d = x; });
                 if (d >= SIMILAR) { best = cand; break; }
                 if (d > bestD) { bestD = d; best = cand; } // todos parecidos: el más distinto
             }
@@ -1057,20 +1103,21 @@ export class Visual implements IVisual {
             if (!c && mg && nd.name === (nd.col === 0 ? nNew : nLost) && !this.migrIdRow.has(nd.key)) { this.colors.set(nd.key, hc.on ? hc.fg : (look?.grid ?? "#A19F9D")); continue; }
             if (!c && (this.grp?.groups.has(nd.key) || this.grp?.from.has(nd.key))) { this.colors.set(nd.key, hc.on ? hc.fg : (look?.grid ?? "#A19F9D")); continue; }
             if (!c) { pending.push(nd); continue; }
-            usedByCol[nd.col].push(c);
+            usedByCol[nd.col].add(c);
             this.colors.set(nd.key, hc.on ? hc.fg : c);
         }
         // Los miembros escondidos dentro de un grupo reservan su color en la columna del grupo, como si se vieran.
         const ghosts: { key: string; name: string; col: number }[] = [];
         this.grp?.groups.forEach((g, gk) => {
             const gn = model.byKey.get(gk);
-            if (gn) for (const mk of g.members) ghosts.push({ key: "", name: mk.slice(mk.lastIndexOf(SEP) + 1), col: gn.col });
+            // Un grupo que no se puede desplegar (más de MAX_EXPAND miembros) no reserva colores: nunca se verán.
+            if (gn && g.members.length <= MAX_EXPAND) for (const mk of g.members) ghosts.push({ key: "", name: mk.slice(mk.lastIndexOf(SEP) + 1), col: gn.col });
         });
         const queue = (pending as { key: string; name: string; col: number }[]).concat(ghosts);
         queue.sort((a, b) => a.col - b.col || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.key < b.key ? -1 : 1));
         for (const nd of queue) {
             const c = palColor(nd);
-            usedByCol[nd.col].push(c);
+            usedByCol[nd.col].add(c);
             if (nd.key) this.colors.set(nd.key, hc.on ? hc.fg : c);
         }
         const neutral = look?.grid ?? "#B3B0AD";
@@ -1904,7 +1951,7 @@ export class Visual implements IVisual {
         const center = (k: string) => { const n = lay.nodes.get(k); return n ? { x: n.x + n.w / 2, y: n.y + n.h / 2, top: n.y } : null; };
         grp.groups.forEach((g, key) => {
             const c = center(key);
-            if (c) badge(nodesG, c.x, c.y, "+", this.t("UI_Expand", "Expand") + " (" + g.members.length + ")", () => this.regroup(() => this.expandedGroups.add(g.id)), false);
+            if (c && g.members.length <= MAX_EXPAND) badge(nodesG, c.x, c.y, "+", this.t("UI_Expand", "Expand") + " (" + g.members.length + ")", () => this.regroup(() => this.expandedGroups.add(g.id)), false);
         });
         grp.from.forEach((target, key) => {
             const c = center(key);
@@ -1949,7 +1996,7 @@ export class Visual implements IVisual {
         if (!grp || !m) return false;
         if (expand) {
             const g = grp.groups.get(key);
-            if (g) { this.regroup(() => this.expandedGroups.add(g.id)); return true; }
+            if (g) { if (g.members.length > MAX_EXPAND) return false; this.regroup(() => this.expandedGroups.add(g.id)); return true; }
             const t = grp.from.get(key);
             if (t) { this.regroup(() => this.collapsedDown.delete(t)); return true; }
             return false;
@@ -2688,6 +2735,7 @@ export class Visual implements IVisual {
             needMigr: ["Landing_NeedMigr", "Migration mode needs Entity, Period and State."],
             needValueMigr: ["Landing_NeedValueMigr", "Add a measure to Value: Count of the entity counts entities."],
             nodata: ["UI_NoData", "No positive values to draw with the current filters."],
+            toomany: ["UI_TooMany", "Too many flows to draw. Group small nodes, use fewer fields or filter the data."],
         };
         const hint = hints[this.emptyReason];
         if (hint) {
@@ -2700,6 +2748,8 @@ export class Visual implements IVisual {
                 if (st.negN) parts.push(T("UI_NegExcluded", "Negatives excluded:") + " " + st.negN);
                 if (parts.length) box.appendChild(mk("p", "tcsk-l-do", parts.join(" · ")));
             }
+            if (this.emptyReason === "toomany")
+                box.appendChild(mk("p", "tcsk-l-do", T("Obj_nodes", "Nodes") + ": " + this.fmtFull(this.tooMany.nodes, "#,0") + " · " + T("Obj_flows", "Flows") + ": " + this.fmtFull(this.tooMany.links, "#,0")));
         }
         const link = (txt: string, url: string, cls: string): HTMLElement => {
             const a = mk("a", cls) as HTMLAnchorElement;

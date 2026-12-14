@@ -249,6 +249,7 @@
   "UI_ShareTarget": "대상 대비 %",
   "UI_Show": "표시",
   "UI_TextColor": "텍스트 색",
+  "UI_TooMany": "그릴 흐름이 너무 많습니다. 작은 노드를 그룹화하거나, 필드 수를 줄이거나, 데이터를 필터링하세요.",
   "UI_WarnRows": "Power BI에서 행의 일부만 보냈습니다: 다이어그램은 받은 행을 반영합니다.",
   "UI_WarnTitle": "생키 다이어그램",
   "UI_Widened": "값보다 넓게 그려진 흐름:",

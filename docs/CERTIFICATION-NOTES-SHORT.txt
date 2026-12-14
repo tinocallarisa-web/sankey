@@ -1,21 +1,23 @@
-Sankey Diagram by TCViz 1.0.0.0 - GUID sankeyTCViz59B756D0FB854F1B817B7C8F15E3F20B
+Sankey Diagram by TCViz 1.0.0.1 - GUID sankeyTCViz59B756D0FB854F1B817B7C8F15E3F20B
+
+RESUBMISSION - 1180.2.4 (100,004 rows, visual stopped responding): fixed. Above 200 values in a
+column the 50 largest per stage are drawn and the rest grouped into "Other" (status line counts
+them); above 5,000 flows or 1,000 nodes a message replaces the diagram. Color choice no longer
+grows with the square of the nodes. Tested with 100,004 rows in pairs and stages.
 
 SOURCE CODE
 https://github.com/tinocallarisa-web/sankey, branch "certification". Public, no credentials.
 
 TESTING THE PREMIUM FEATURES - NO KEY NEEDED
 Pro comes from the AppSource plan via IVisualLicenseManager; there is no activation key.
-Open a report in EDIT mode without a licence: each Pro capability is drawn WORKING under a
-"Pro preview" watermark that names it, and Power BI shows its licence notice. Reading view
-shows the free result and the status line names what was not applied.
+In EDIT mode without a licence each Pro capability is drawn WORKING under a "Pro preview"
+watermark and Power BI shows its licence notice. Reading view shows the free result.
 
 WHAT TO CHECK (sample .pbix; data: Sankey_Dataset.xlsx)
 1. Empty visual: start screen with three ways to start. While editing a setup guide opens (X).
-2. Page Pairs: From, To, Volume. The cycle Returns > Central Warehouse is drawn as a return
-below; the status line counts the zero and the negative.
-3. Page Stages: Channel, Region, Family, Sales. Hover a node: its paths are traced.
-Format > Node clustering > Small nodes: "Other (+n)", "+" expands it.
-4. Page Migration: Customer, Month, Segment, Count of Customer. New and Lost nodes.
+2. Page Pairs: the cycle Returns > Central Warehouse is drawn as a return below.
+3. Page Stages: hover a node to trace its paths. Node clustering > Small nodes: "+" expands.
+4. Page Migration: New and Lost nodes.
 5. Pro: Budget in Comparison (mark on each ribbon, "What explains the change" panel); Zone in
 Node group with Group nodes = By field; a field in Small multiples; a style template;
 Flows > Dot flow on the Migration page (one dot per customer, name on hover).
@@ -23,18 +25,14 @@ Flows > Dot flow on the Migration page (one dot per customer, name on hover).
 rows the selection stays in the visual and the status line says so (never a partial filter).
 7. Keyboard: Tab, arrows, Enter, Esc, Shift+F10. High contrast.
 
-SAVED SETTINGS
-persistProperties runs only after a user action while editing, deferred out of update():
-dragging a node (Custom order), turning on Lock layout, expanding or folding groups with
-"Remember" on, Apply in Copy or paste format, a style or X in the setup guide. Never on
-selection.
+SAVED SETTINGS: persistProperties only after a user action while editing, deferred out of
+update() (drag, Lock layout, Remember groups, Apply format, setup guide). Never on selection.
 
-LINKS
-The start screen link opens only on click or Enter, via host.launchUrl.
+LINKS: start screen links open only on click or Enter, via host.launchUrl.
 
 ROWS
-Categorical mapping, window of 30,000; fetchMoreData up to 10 more windows (25 in
-migration mode). The status line says when Power BI has more rows.
+Window of 30,000; fetchMoreData up to 10 more windows (25 in migration). Status line says
+when Power BI has more rows.
 
 PRIVACY
 privileges []. No network, no telemetry, no browser storage. No innerHTML. 44 languages.

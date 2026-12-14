@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% des Ziels",
   "UI_Show": "Anzeigen",
   "UI_TextColor": "Textfarbe",
+  "UI_TooMany": "Zu viele Flüsse zum Zeichnen. Gruppieren Sie kleine Knoten, verwenden Sie weniger Felder oder filtern Sie die Daten.",
   "UI_WarnRows": "Power BI hat nur einen Teil der Zeilen gesendet: Das Diagramm zeigt die empfangenen Zeilen.",
   "UI_WarnTitle": "Sankey-Diagramm",
   "UI_Widened": "Breiter als ihr Wert gezeichnete Flüsse:",

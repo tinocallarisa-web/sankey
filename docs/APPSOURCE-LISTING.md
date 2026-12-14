@@ -1,4 +1,4 @@
-# AppSource Listing — Sankey Diagram by TCViz 1.0.0.0
+# AppSource Listing — Sankey Diagram by TCViz 1.0.0.1
 
 Copy ready to paste into Partner Center, English only. **Editing this file does not change the offer**: every field
 is pasted by hand in Partner Center. The description is pasted as HTML: `python C:\tcviz\utillaje\ficha_html.py .`
@@ -131,4 +131,4 @@ Support: support@tcviz.com
 | Images (Partner Center takes 5, in this order) | `assets/Screenshot_1.png` … `Screenshot_5.png` (1366x768) |
 | Infographics | `assets/infographic.png`, `assets/infographic-pro.png`: for the website, not for Partner Center |
 | Certification notes | `docs/CERTIFICATION-NOTES-SHORT.txt` |
-| Sample .pbix | `model.pbix` (production package 1.0.0.0, `Sankey_Dataset.xlsx`; pages Pairs, Stages, Migration, Tips & Hints) |
+| Sample .pbix | `model.pbix` (production package 1.0.0.1, `Sankey_Dataset.xlsx`; pages Pairs, Stages, Migration, Tips & Hints) |

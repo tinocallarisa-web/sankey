@@ -17,7 +17,7 @@ BASE = "https://tinocallarisa-web.github.io/sankey/"
 REPO = "https://github.com/tinocallarisa-web/sankey"
 VERSION = json.load(io.open(os.path.join(ROOT, "pbiviz.json"), encoding="utf-8"))["visual"]["version"]
 SHOWN = "1.0" if VERSION.startswith("0.") else ".".join(VERSION.split(".")[:2])
-FECHA = "10 December 2026"
+FECHA = "14 December 2026"
 VIDEO = "https://www.youtube.com/watch?v=SHV4abeKqK0"
 
 # El registro de cambios es CHANGELOG.md: [(cabecera, [líneas])]
@@ -216,7 +216,10 @@ FAQ = [
      "<strong>Labels → Display units</strong> shortens them (Auto, Thousands, Millions, Billions).</p>"),
     ("How many rows can it use?",
      "<p>Power BI sends 30,000 rows at a time and the visual asks for more: up to about 330,000 rows, and about 780,000 in migration mode (\"Loading rows…\" "
-     "while they arrive). When Power BI has more rows than that, the status line says \"Rows read (Power BI has more)\".</p>"),
+     "while they arrive). When Power BI has more rows than that, the status line says \"Rows read (Power BI has more)\". "
+     "With more than 200 different values in a column, the visual keeps the 50 largest of each stage and groups the rest into "
+     "\"Other\" (the status line counts them; a group of more than 200 nodes is not expanded). If the flows still do not fit "
+     "(more than 5,000 flows or 1,000 nodes), it says so instead of drawing: group nodes, use fewer fields or filter.</p>"),
     ("Can I drill down?",
      "<p>Not in this version: add the fields you need to Stages instead, and fold branches with \"‹\" or group small nodes.</p>"),
     ("Is my data sent anywhere?",

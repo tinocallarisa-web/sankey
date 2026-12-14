@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% av mål",
   "UI_Show": "Visa",
   "UI_TextColor": "Textfärg",
+  "UI_TooMany": "För många flöden att rita. Gruppera små noder, använd färre fält eller filtrera data.",
   "UI_WarnRows": "Power BI skickade bara en del av raderna: diagrammet återspeglar de mottagna raderna.",
   "UI_WarnTitle": "Sankey-diagram",
   "UI_Widened": "Flöden ritade bredare än sitt värde:",

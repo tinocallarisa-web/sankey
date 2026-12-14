@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% paskirties",
   "UI_Show": "Rodyti",
   "UI_TextColor": "Teksto spalva",
+  "UI_TooMany": "Per daug srautų nubraižyti. Sugrupuokite mažus mazgus, naudokite mažiau laukų arba filtruokite duomenis.",
   "UI_WarnRows": "Power BI atsiuntė tik dalį eilučių: diagrama atspindi gautas eilutes.",
   "UI_WarnTitle": "Sankey diagrama",
   "UI_Widened": "Srautai, nubrėžti platesni nei jų reikšmė:",

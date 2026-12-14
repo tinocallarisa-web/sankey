@@ -249,6 +249,7 @@
   "UI_ShareTarget": "a cél %-a",
   "UI_Show": "Megjelenítés",
   "UI_TextColor": "Szövegszín",
+  "UI_TooMany": "Túl sok folyam a rajzoláshoz. Csoportosítsa a kis csomópontokat, használjon kevesebb mezőt, vagy szűrje az adatokat.",
   "UI_WarnRows": "A Power BI a soroknak csak egy részét küldte el: a diagram a kapott sorokat tükrözi.",
   "UI_WarnTitle": "Sankey-diagram",
   "UI_Widened": "Az értéküknél szélesebbre rajzolt folyamok:",

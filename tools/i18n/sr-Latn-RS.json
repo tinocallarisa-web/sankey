@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% odredišta",
   "UI_Show": "Prikaži",
   "UI_TextColor": "Boja teksta",
+  "UI_TooMany": "Previše tokova za crtanje. Grupišite male čvorove, koristite manje polja ili filtrirajte podatke.",
   "UI_WarnRows": "Power BI je poslao samo deo redova: dijagram prikazuje primljene redove.",
   "UI_WarnTitle": "Sankey dijagram",
   "UI_Widened": "Tokovi nacrtani šire od svoje vrednosti:",

@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% cilja",
   "UI_Show": "Prikaži",
   "UI_TextColor": "Barva besedila",
+  "UI_TooMany": "Preveč tokov za risanje. Združite majhna vozlišča, uporabite manj polj ali filtrirajte podatke.",
   "UI_WarnRows": "Power BI je poslal le del vrstic: diagram prikazuje prejete vrstice.",
   "UI_WarnTitle": "Sankeyjev diagram",
   "UI_Widened": "Tokovi, narisani širše od svoje vrednosti:",

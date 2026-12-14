@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% kohteesta",
   "UI_Show": "Näytä",
   "UI_TextColor": "Tekstin väri",
+  "UI_TooMany": "Liian monta virtaa piirrettäväksi. Ryhmittele pienet solmut, käytä vähemmän kenttiä tai suodata tiedot.",
   "UI_WarnRows": "Power BI lähetti vain osan riveistä: kaavio perustuu vastaanotettuihin riveihin.",
   "UI_WarnTitle": "Sankey-kaavio",
   "UI_Widened": "Arvoaan leveämmiksi piirretyt virrat:",

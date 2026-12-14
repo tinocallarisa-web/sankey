@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% af mål",
   "UI_Show": "Vis",
   "UI_TextColor": "Tekstfarve",
+  "UI_TooMany": "For mange strømme at tegne. Gruppér små noder, brug færre felter, eller filtrer dataene.",
   "UI_WarnRows": "Power BI sendte kun en del af rækkerne: diagrammet afspejler de modtagne rækker.",
   "UI_WarnTitle": "Sankey-diagram",
   "UI_Widened": "Flows tegnet bredere end deres værdi:",

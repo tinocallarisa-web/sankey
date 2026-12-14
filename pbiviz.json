@@ -4,7 +4,7 @@
     "displayName": "Sankey Diagram by TCViz",
     "guid": "sankeyTCViz59B756D0FB854F1B817B7C8F15E3F20B",
     "visualClassName": "Visual",
-    "version": "1.0.0.0",
+    "version": "1.0.0.1",
     "description": "A Sankey that adds up and stays still: proportional ribbons and a layout that does not move when you filter. Pairs with cycles, 2 to 10 stages, or customer migration (Entity, Period, State). Pro: budget comparison and what explains the change, group nodes by field, small multiples, dot flow and style templates.",
     "supportUrl": "https://tinocallarisa-web.github.io/sankey/support.html",
     "privacyTermsLink": "https://tinocallarisa-web.github.io/sankey/privacy.html",

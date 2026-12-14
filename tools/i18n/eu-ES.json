@@ -249,6 +249,7 @@
   "UI_ShareTarget": "helmugaren %",
   "UI_Show": "Erakutsi",
   "UI_TextColor": "Testuaren kolorea",
+  "UI_TooMany": "Fluxu gehiegi marrazteko. Taldekatu nodo txikiak, erabili eremu gutxiago edo iragazi datuak.",
   "UI_WarnRows": "Power BI-k errenkaden zati bat baino ez du bidali: diagramak jasotako errenkadak islatzen ditu.",
   "UI_WarnTitle": "Sankey diagrama",
   "UI_Widened": "Beren balioa baino zabalago marraztutako fluxuak:",

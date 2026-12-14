@@ -249,6 +249,7 @@
   "UI_ShareTarget": "佔目標的 %",
   "UI_Show": "顯示",
   "UI_TextColor": "文字色彩",
+  "UI_TooMany": "要繪製的流程過多。請將小節點分組、減少欄位或篩選資料。",
   "UI_WarnRows": "Power BI 僅傳送了部分資料列：此圖反映的是已接收的資料列。",
   "UI_WarnTitle": "桑基圖",
   "UI_Widened": "繪製寬度大於其值的流量：",

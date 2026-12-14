@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% của đích",
   "UI_Show": "Hiển thị",
   "UI_TextColor": "Màu văn bản",
+  "UI_TooMany": "Có quá nhiều luồng để vẽ. Hãy nhóm các nút nhỏ, dùng ít trường hơn hoặc lọc dữ liệu.",
   "UI_WarnRows": "Power BI chỉ gửi một phần các hàng: sơ đồ phản ánh các hàng đã nhận.",
   "UI_WarnTitle": "Sơ đồ Sankey",
   "UI_Widened": "Luồng được vẽ rộng hơn giá trị của chúng:",

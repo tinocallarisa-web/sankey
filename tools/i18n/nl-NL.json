@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% van doel",
   "UI_Show": "Tonen",
   "UI_TextColor": "Tekstkleur",
+  "UI_TooMany": "Te veel stromen om te tekenen. Groepeer kleine knooppunten, gebruik minder velden of filter de gegevens.",
   "UI_WarnRows": "Power BI heeft slechts een deel van de rijen verzonden: het diagram toont de ontvangen rijen.",
   "UI_WarnTitle": "Sankey-diagram",
   "UI_Widened": "Stromen breder getekend dan hun waarde:",

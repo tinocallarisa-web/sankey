@@ -1,4 +1,4 @@
-SANKEY DIAGRAM BY TCVIZ -- TIPS & HINTS (1.0.0.0)
+SANKEY DIAGRAM BY TCVIZ -- TIPS & HINTS (1.0.0.1)
 =================================================
 
 A Sankey diagram that shows how much goes from where to where, and whether it adds up. Pro adds the comparison with a

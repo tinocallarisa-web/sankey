@@ -249,6 +249,7 @@
   "UI_ShareTarget": "占目标的 %",
   "UI_Show": "显示",
   "UI_TextColor": "文本颜色",
+  "UI_TooMany": "要绘制的流过多。请对小节点分组、减少字段或筛选数据。",
   "UI_WarnRows": "Power BI 仅发送了部分行：该图反映的是已接收的行。",
   "UI_WarnTitle": "桑基图",
   "UI_Widened": "绘制宽度大于其值的流：",

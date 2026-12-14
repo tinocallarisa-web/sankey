@@ -25,7 +25,7 @@ gratuita (se marca en Partner Center y no se promete aquí).
     seoDescription: "A Power BI Sankey diagram with proportional widths, readable labels and a layout that stays put when you filter. Pairs with cycles, 2 to 10 stages or customer migration. Budget comparison, what explains the change and small multiples in Pro.",
     category: "Flow",
     price: 1.99,
-    version: "1.0.0.0",
+    version: "1.0.0.1",
     updated: "",
     downloads: 0,
     rating: 0,

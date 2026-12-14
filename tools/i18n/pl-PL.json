@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% celu",
   "UI_Show": "Pokaż",
   "UI_TextColor": "Kolor tekstu",
+  "UI_TooMany": "Zbyt wiele przepływów do narysowania. Pogrupuj małe węzły, użyj mniej pól lub przefiltruj dane.",
   "UI_WarnRows": "Power BI wysłał tylko część wierszy: diagram odzwierciedla otrzymane wiersze.",
   "UI_WarnTitle": "Diagram Sankeya",
   "UI_Widened": "Przepływy szersze niż ich wartość:",

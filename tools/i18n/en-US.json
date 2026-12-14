@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% of target",
   "UI_Show": "Show",
   "UI_TextColor": "Text color",
+  "UI_TooMany": "Too many flows to draw. Group small nodes, use fewer fields or filter the data.",
   "UI_WarnRows": "Power BI sent only part of the rows: the diagram reflects the rows received.",
   "UI_WarnTitle": "Sankey diagram",
   "UI_Widened": "Flows drawn wider than their value:",

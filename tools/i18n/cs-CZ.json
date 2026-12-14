@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% cíle",
   "UI_Show": "Zobrazit",
   "UI_TextColor": "Barva textu",
+  "UI_TooMany": "Příliš mnoho toků k vykreslení. Seskupte malé uzly, použijte méně polí nebo data vyfiltrujte.",
   "UI_WarnRows": "Power BI odeslal jen část řádků: diagram odráží přijaté řádky.",
   "UI_WarnTitle": "Sankeyův diagram",
   "UI_Widened": "Toky vykreslené širší než jejich hodnota:",

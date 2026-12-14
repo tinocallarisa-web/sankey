@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% de la destinació",
   "UI_Show": "Mostra",
   "UI_TextColor": "Color del text",
+  "UI_TooMany": "Hi ha massa fluxos per dibuixar. Agrupa els nodes petits, fes servir menys camps o filtra les dades.",
   "UI_WarnRows": "El Power BI només ha enviat part de les files: el diagrama reflecteix les files rebudes.",
   "UI_WarnTitle": "Diagrama de Sankey",
   "UI_Widened": "Fluxos dibuixats més amples que el seu valor:",

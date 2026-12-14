@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% de la cible",
   "UI_Show": "Afficher",
   "UI_TextColor": "Couleur du texte",
+  "UI_TooMany": "Trop de flux à dessiner. Regroupez les petits nœuds, utilisez moins de champs ou filtrez les données.",
   "UI_WarnRows": "Power BI n’a envoyé qu’une partie des lignes : le diagramme reflète les lignes reçues.",
   "UI_WarnTitle": "Diagramme de Sankey",
   "UI_Widened": "Flux dessinés plus larges que leur valeur :",

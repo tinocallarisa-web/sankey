@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% din destinație",
   "UI_Show": "Afișare",
   "UI_TextColor": "Culoare text",
+  "UI_TooMany": "Prea multe fluxuri de desenat. Grupați nodurile mici, folosiți mai puține câmpuri sau filtrați datele.",
   "UI_WarnRows": "Power BI a trimis doar o parte din rânduri: diagrama reflectă rândurile primite.",
   "UI_WarnTitle": "Diagramă Sankey",
   "UI_Widened": "Fluxuri desenate mai late decât valoarea lor:",

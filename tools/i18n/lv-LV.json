@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% no mērķa",
   "UI_Show": "Rādīt",
   "UI_TextColor": "Teksta krāsa",
+  "UI_TooMany": "Pārāk daudz plūsmu, lai tās attēlotu. Grupējiet mazos mezglus, izmantojiet mazāk lauku vai filtrējiet datus.",
   "UI_WarnRows": "Power BI nosūtīja tikai daļu rindu: diagramma atspoguļo saņemtās rindas.",
   "UI_WarnTitle": "Sankey diagramma",
   "UI_Widened": "Plūsmas, kas attēlotas platākas par to vērtību:",

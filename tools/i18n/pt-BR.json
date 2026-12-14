@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% do destino",
   "UI_Show": "Mostrar",
   "UI_TextColor": "Cor do texto",
+  "UI_TooMany": "Fluxos demais para desenhar. Agrupe os nós pequenos, use menos campos ou filtre os dados.",
   "UI_WarnRows": "O Power BI enviou apenas parte das linhas: o diagrama reflete as linhas recebidas.",
   "UI_WarnTitle": "Diagrama de Sankey",
   "UI_Widened": "Fluxos desenhados mais largos do que seu valor:",

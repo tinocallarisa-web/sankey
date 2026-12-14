@@ -1,5 +1,10 @@
 # Changelog — Sankey Diagram by TCViz
 
+## 1.0.0.1 — 14 December 2026
+- Large data stays responsive: with more than 200 different values in a column, the 50 largest of each stage are drawn and the rest are grouped into "Other", with the total kept and the status line counting them. A group of more than 200 nodes is not expanded.
+- When the flows still do not fit (more than 5,000 flows or 1,000 nodes, for example pairs where every node is both source and target), the visual says so and suggests grouping, fewer fields or a filter, instead of drawing.
+- Node colors are chosen much faster with thousands of nodes.
+
 ## 1.0 — 10 December 2026
 - First release.
 - Three data shapes: pairs (Source + Target, cycles allowed), stages (2 to 10 fields) and migration (Entity + Period + State, first state against last, with New and Lost).

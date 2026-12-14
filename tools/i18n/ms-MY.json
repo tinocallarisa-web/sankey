@@ -249,6 +249,7 @@
   "UI_ShareTarget": "% daripada sasaran",
   "UI_Show": "Tunjukkan",
   "UI_TextColor": "Warna teks",
+  "UI_TooMany": "Terlalu banyak aliran untuk dilukis. Kumpulkan nod kecil, gunakan kurang medan atau tapis data.",
   "UI_WarnRows": "Power BI hanya menghantar sebahagian baris: gambar rajah mencerminkan baris yang diterima.",
   "UI_WarnTitle": "Gambar rajah Sankey",
   "UI_Widened": "Aliran dilukis lebih lebar daripada nilainya:",
